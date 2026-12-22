@@ -1,0 +1,23 @@
+/* Reports: "Print / Save as PDF" gives a clean, light, chrome-free document. Scoped to pages showing a report. */
+.print-only { display: none; }
+
+@media print {
+  @page { margin: 14mm 12mm; }
+  html.dark:has(.reports-page) {
+    --color-paper: #ffffff; --color-surface: #ffffff; --color-fg: #0e1a2b; --color-ink: #0e1a2b; --color-on-ink: #ffffff;
+    --color-line: rgb(14 26 43 / 0.12); --color-line-strong: rgb(14 26 43 / 0.2); --color-mute: #5b6576; --color-dim: #667085;
+    --color-ok: #14915b; --color-bad: #d6284a; --color-rose-ink: #d6284a;
+  }
+  body:has(.reports-page) { background: #fff; }
+  /* app chrome: sidebar, top bar, toasts */
+  body:has(.reports-page) aside,
+  body:has(.reports-page) .sticky.top-0.z-40,
+  body:has(.reports-page) [aria-live="polite"] { display: none !important; }
+  .reports-page .no-print { display: none !important; }
+  .reports-page .print-only { display: block !important; }
+  .reports-page .card { break-inside: avoid; border-color: rgb(14 26 43 / 0.15); background: #fff; }
+  .reports-page .report-table { max-height: none !important; overflow: visible !important; }
+  .reports-page .report-table thead { position: static; }
+  .reports-page .print-ink, .reports-page .heat-cell, .reports-page .report-chart { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .reports-page .skeleton { display: none; }
+}

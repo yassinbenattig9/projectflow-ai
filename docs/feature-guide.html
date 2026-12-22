@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProjectFlow AI feature guide</title>
+<meta name="claude:search" content="A plain-language guide to every feature of ProjectFlow AI, a service desk and project management app. Follow a request from submission to resolution step by step, pick a role to see what that person can do, and browse the ten feature areas. Navy and rose design, like a product tour or user manual.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,wght@1,400;1,500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fafafa,#0a111c);--card:light-dark(#fff,#111b2a);--ink:light-dark(#0e1a2b,#eef1f6);--mute:light-dark(#4a5568,#a3adbd);--line:light-dark(#e4e7ec,#223047);--navy:#0e1a2b;--rose:#ff4f6d;--rosebg:light-dark(#ffe8ec,#3a1520);--sky:light-dark(#dde5f3,#1b2a42)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700;letter-spacing:-.02em}
+h2{font-size:clamp(28px,3.6vw,40px);font-weight:700;letter-spacing:-.015em}
+h3{font-size:20px;font-weight:600;line-height:1.2}
+em{font-family:Newsreader,Georgia,serif;font-style:italic;font-weight:400}
+p{margin:.5em 0}
+.lede{font-size:18px;max-width:62ch}
+.mute{color:var(--mute)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+a{color:inherit}
+
+/* hero */
+.hero{background:var(--navy);color:#eef1f6}
+.hero .lede{color:#c3cad6}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:clamp(24px,4vw,48px)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600}
+.dot{width:26px;height:26px;border-radius:8px;background:var(--rose);display:grid;place-items:center}
+.nav{display:flex;gap:6px;overflow-x:auto}
+.nav a{flex:none;text-decoration:none;color:#c3cad6;padding:10px 12px;border-radius:10px;font-size:15px}
+.nav a:hover{background:#1b2a42;color:#fff}
+
+/* journey */
+.journey{margin-top:clamp(24px,4vw,40px);background:#132238;border-radius:22px;padding:clamp(16px,2.5vw,28px)}
+.track{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;position:relative}
+.track::before{content:"";position:absolute;left:8%;right:8%;top:31px;height:3px;background:#2a3d5c;border-radius:3px}
+.stop{background:none;border:0;padding:8px 4px 10px;border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:8px;position:relative;color:#c3cad6;min-height:44px}
+.stop .n{width:46px;height:46px;border-radius:50%;background:#1b2a42;border:3px solid #2a3d5c;display:grid;place-items:center;transition:.2s}
+.stop svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.stop b{font-weight:600;font-size:15px}
+.stop.on{color:#fff}
+.stop.on .n{background:var(--rose);border-color:var(--rose);color:#fff;transform:scale(1.08)}
+.stop.done .n{border-color:var(--rose)}
+.panel{margin-top:16px;background:#fafafa;color:var(--navy);border-radius:16px;padding:clamp(18px,2.5vw,28px);display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px}
+.panel h3{font-size:24px}
+.panel ul{margin:.6em 0 0;padding-left:1.1em}
+.panel li{margin:.3em 0}
+.side{background:#eef1f6;border-radius:12px;padding:16px;font-size:15px}
+.side dt{font-weight:600;margin-top:8px}.side dt:first-child{margin-top:0}
+.side dd{margin:2px 0 0}
+.ctrl{display:flex;gap:8px;justify-content:space-between;margin-top:14px}
+.ctrl button{background:#1b2a42;border:0;color:#fff;padding:10px 16px;border-radius:10px;min-height:44px}
+.ctrl button:hover{background:#26395a}
+.ctrl button:disabled{opacity:.4;cursor:default}
+
+/* roles */
+.roles{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+.roles button{border:1.5px solid var(--line);background:var(--card);padding:10px 16px;border-radius:999px;min-height:44px;font-weight:500}
+.roles button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+:root[data-theme=dark] .roles button[aria-pressed=true]{background:var(--rose);border-color:var(--rose)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .roles button[aria-pressed=true]{background:var(--rose);border-color:var(--rose)}}
+.rolebox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:24px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,2.5vw,28px)}
+.who{display:flex;gap:14px;align-items:center}
+.av{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:20px;flex:none}
+.can{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.can li{padding:12px 14px;border-radius:12px;background:var(--bg)}
+.can small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+
+/* areas */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.card.dim{opacity:.35}
+.card ul{margin:0;padding-left:1.1em}
+.card li{margin:.25em 0}
+.card .where{margin-top:auto;font-size:14px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+.ai{font-size:14px;background:var(--rosebg);border-radius:10px;padding:8px 10px}
+.ai b{color:var(--rose)}
+.ico{width:40px;height:40px;border-radius:12px;background:var(--sky);display:grid;place-items:center}
+.ico svg{width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hint{font-size:14px;color:var(--mute)}
+
+/* ideas */
+.ideas{background:var(--sky)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:24px}
+.three h3{margin-bottom:6px}
+.bars{margin-top:28px;background:var(--card);border-radius:18px;padding:clamp(18px,2.5vw,28px)}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 3em;gap:12px;align-items:center;margin:10px 0}
+.bar i{display:block;height:14px;border-radius:7px;background:var(--rose)}
+.bar span:last-child{font-weight:700;text-align:right}
+
+/* lifecycle */
+.life{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;align-items:center}
+.st{padding:10px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:500}
+.st small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.st.end{background:var(--navy);color:#fff;border-color:var(--navy)}
+.st.end small{color:#c3cad6}
+.arr{color:var(--rose);font-weight:700}
+
+/* demo */
+table{border-collapse:collapse;width:100%;background:var(--card);border-radius:14px;overflow:hidden}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+.foot{background:var(--navy);color:#c3cad6}
+.foot h2{color:#fff}
+.foot li{margin:.4em 0}
+
+@media(max-width:820px){
+  .panel,.rolebox,.three{grid-template-columns:minmax(0,1fr)}
+  .track{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px}
+  .track::before{display:none}
+}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:calc(8em + 14px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div class="top">
+      <div class="brand"><span class="dot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>ProjectFlow AI</div>
+      <nav class="nav" aria-label="Sections">
+        <a href="#journey">A request's journey</a><a href="#roles">By role</a><a href="#areas">All features</a><a href="#ideas">How it stays safe</a><a href="#try">Try it</a>
+      </nav>
+    </div>
+    <h1>The whole app, <em>one request at a time</em></h1>
+    <p class="lede">ProjectFlow AI is a service desk, a project planner and a team-operations tool in one place. Follow a single request from the moment someone asks for help to the moment the team learns from it. Each step below is a real part of the app.</p>
+
+    <div class="journey" id="journey">
+      <div class="track" id="track" role="tablist" aria-label="Steps of a request"></div>
+      <div class="panel" id="panel" role="tabpanel" aria-live="polite"></div>
+      <div class="ctrl"><button id="prev" type="button">Previous step</button><button id="next" type="button">Next step</button></div>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="roles">
+  <div class="wrap">
+    <h2>What can <em>I</em> do here?</h2>
+    <p class="lede mute">Everyone sees a different app depending on their role. Pick one to see what that person does, and the feature cards further down fade out the ones they don't use.</p>
+    <div class="roles" id="rolebtns"></div>
+    <div class="rolebox" id="rolebox"></div>
+  </div>
+</section>
+
+<section class="band" id="areas" style="padding-top:0">
+  <div class="wrap">
+    <h2>Thirteen areas, <em>one workspace</em></h2>
+    <p class="hint" id="filterhint">Showing every area.</p>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="band ideas" id="ideas">
+  <div class="wrap">
+    <h2>Why you can <em>trust what it does</em></h2>
+    <div class="three">
+      <div><h3>The database is the referee</h3><p>Who may see or change what, the ticket lifecycle, routing, SLA timers and automations are enforced inside Postgres itself. The screens, the API and the AI all go through the same rules, so none of them can cheat.</p></div>
+      <div><h3>The AI suggests, you decide</h3><p>The copilot reads only what you are allowed to read and cites where it found things. When it wants to change something, it shows a card with exactly what will happen, and nothing changes until you confirm.</p></div>
+      <div><h3>It works without AI too</h3><p>Every AI feature has a plain fallback: keyword-based triage, standard plans, simple search. If the AI service is down or no key is set, people keep working.</p></div>
+    </div>
+
+    <div class="bars">
+      <h3>How a ticket picks its engineer</h3>
+      <p class="mute">Each qualified engineer who is available and under capacity gets a score. The highest score gets the ticket; if nobody qualifies, it waits in a queue ordered by priority. People on approved leave are skipped.</p>
+      <div id="bars"></div>
+    </div>
+
+    <h3 style="margin-top:36px">The life of a ticket</h3>
+    <p class="mute">Eight states. The database refuses any jump that isn't allowed, whoever tries it.</p>
+    <div class="life" id="life"></div>
+  </div>
+</section>
+
+<section class="band" id="try">
+  <div class="wrap">
+    <h2>Try it with <em>the demo team</em></h2>
+    <p class="lede mute">The demo company comes with seven people. The login page has one-click buttons for each. Sign in as two of them side by side to watch a request move between them live.</p>
+    <table class="stack">
+      <thead><tr><th>Person</th><th>Role</th><th>Try this</th></tr></thead>
+      <tbody id="seats"></tbody>
+    </table>
+    <p class="hint">All demo accounts end in @atlas.test. Their shared password is in <code>supabase/seed.sql</code>.</p>
+  </div>
+</section>
+
+<footer class="band foot">
+  <div class="wrap">
+    <h2>Not there yet</h2>
+    <ul>
+      <li>No email: invitations and notifications appear inside the app only.</li>
+      <li>Demo content (tickets, articles) is written in English, even when the screens are in French.</li>
+      <li>Rate limits and the cleanup of orphaned files run inside one API server; several servers would need a shared store.</li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+{
+const I={
+ ask:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+ spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+ route:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/>',
+ work:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+ check:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+ book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/>',
+ folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+ list:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ bot:'<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/>',
+ bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+ paper:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'
+};
+const svg=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+
+const steps=[
+ {t:'Ask',i:'ask',h:'Someone asks for help in plain words',
+  b:['A requester opens <b>New request</b> and describes the problem in their own words, in English or French.','While they type, the knowledge base suggests articles that may already answer it. If one helps, no ticket is needed, and the app counts that as a request avoided.','They can attach screenshots or files. Or they simply send an email: email intake turns it into a ticket for them.'],
+  who:'Any member, typically a requester',where:'Tickets, then New request',ai:'Article suggestions while typing'},
+ {t:'Triage',i:'spark',h:'The AI sorts it out',
+  b:['The AI reads the request and fills in which application it concerns, what kind of work it is, how urgent it is, and a short title in the requester\'s language.','The requester can correct any of it before sending.','Without AI, keyword rules make the same guesses.'],
+  who:'Automatic, checked by the requester',where:'The New request form',ai:'Application, type, priority and title'},
+ {t:'Route',i:'route',h:'It goes to the right engineer',
+  b:['The database scores every engineer who has the right skill, is available and has room in their workload, then assigns the best match.','If nobody fits, the ticket waits in a queue by priority and is assigned the moment someone frees up or comes back.','The ticket history shows "Routing" so everyone can see it was automatic, and why.'],
+  who:'Automatic',where:'Ticket history; the Board shows the queue',ai:'None: a transparent formula, shown further down'},
+ {t:'Work',i:'work',h:'The engineer works on it',
+  b:['The engineer replies to the requester, or writes internal notes the requester never sees.','A countdown shows the response and resolution deadlines (SLA). Automations can escalate a ticket that is about to miss one.','They log time with a timer, add files and link tasks. The copilot (⌘J) can summarise the thread or draft a reply.'],
+  who:'Agents, with managers watching',where:'Tickets, Board, My work',ai:'Copilot summaries and reply drafts'},
+ {t:'Resolve',i:'check',h:'The requester confirms and rates',
+  b:['When the engineer marks it resolved, the requester is notified and can rate the help they got.','If the fix didn\'t hold, they reopen it. If they say nothing, it closes itself after a while.','Every change is recorded in the ticket history.'],
+  who:'Requester and agent',where:'The ticket page',ai:'None'},
+ {t:'Learn',i:'book',h:'The team learns from it',
+  b:['From a resolved ticket, an engineer can have the AI draft a knowledge-base article so the next person finds the answer alone.','Reports show deadlines met, response and resolution times, ratings, reopened tickets and who carried the load.','Managers save and pin the report views they check every week.'],
+  who:'Agents and managers',where:'Knowledge base, Reports',ai:'Article drafts, translation, report insights'}
+];
+
+const roles=[
+ {k:'requester',n:'Requester',p:'Alice',c:'#ff4f6d',d:'Anyone in the company who needs help or proposes a project.',
+  can:[['Ask for help','Tickets → New request'],['Follow and reply on their own tickets','Tickets'],['Rate the help and reopen','Ticket page'],['Find answers alone','Knowledge base'],['Propose a project and own it','Projects → New project'],['Ask the copilot about their own work','⌘J on any page']]},
+ {k:'agent',n:'Agent',p:'Karim, Sarah, Omar',c:'#3d6bd6',d:'Support engineers and team members who do the work.',
+  can:[['Work assigned tickets, replies and internal notes','Tickets, Board'],['Set their availability (available, busy, away)','Top bar'],['Run tasks across Board, List, Calendar, Timeline','My work, Projects'],['Track time and submit weekly timesheets','Time'],['Request leave','Time → Leave'],['Write and translate articles','Knowledge base'],['Share files and project docs','Files']]},
+ {k:'manager',n:'Manager',p:'Leila',c:'#0e1a2b',d:'Team leads who plan, approve and measure.',
+  can:[['Approve or send back project plans','Projects'],['Approve timesheets and leave','Time'],['See every project\'s health','Portfolio'],['Read and save reports','Reports'],['Build automations','Automations'],['Edit catalog, skills, SLA and teams','Settings'],['Invite and manage members','Settings → Members']]},
+ {k:'admin',n:'Admin',p:'Nadia',c:'#7a4fd6',d:'Owns the workspace. Everything a manager does, plus:',
+  can:[['Grant or remove the admin role','Settings → Members'],['Read the audit log of every change','Settings → Audit log'],['Remove SLA policies','Settings → SLA'],['Organisation settings: name, time zone, hours','Settings → Organization']]}
+];
+
+const areas=[
+ {n:'Service desk',i:'ask',r:['requester','agent','manager','admin'],d:'Where requests come in and get solved.',
+  b:['Plain-language request form','Eight-state lifecycle, public replies and private notes','Response and resolution deadlines with escalation','Ratings, reopen, auto-close'],w:'Tickets, Board',ai:'Triage and title in your language'},
+ {n:'Auto-assignment',i:'route',r:['agent','manager','admin'],d:'Sends each ticket to the best available person.',
+  b:['Scores skill, free capacity, speed and idle time','Queues by priority when nobody fits','Skips people on leave or busy'],w:'Automatic; skills are set in Settings'},
+ {n:'Work management',i:'list',r:['agent','manager','admin','requester'],d:'Tasks for everything that isn\'t a ticket.',
+  b:['Board, List, Calendar and Timeline views with shared filters','Checklists, blockers, labels, @mentions','Bulk edit in the list','My work: everything assigned to you'],w:'My work, Projects'},
+ {n:'Projects',i:'folder',r:['requester','manager','admin','agent'],d:'From an idea to an approved plan to delivery.',
+  b:['Write a brief, answer the AI\'s questions, get a plan','Manager approves or sends it back','Milestones, health, planned vs logged hours','Portfolio of every project'],w:'Projects, Portfolio',ai:'Clarifying questions and the plan'},
+ {n:'Knowledge base',i:'book',r:['requester','agent','manager','admin'],d:'Answers people can find on their own.',
+  b:['Articles in English and French','Search ranked in your language','Version history with changes highlighted','"Was this helpful?" votes'],w:'Knowledge base',ai:'Answers from articles only, translation, drafts from tickets'},
+ {n:'Time and leave',i:'clock',r:['agent','manager','admin'],d:'Who worked on what, and who is away.',
+  b:['One-click timer, stops itself after 10 hours','Weekly timesheets with approval','Leave requests, team calendar, public holidays','Capacity and utilisation'],w:'Time'},
+ {n:'AI copilot',i:'bot',r:['requester','agent','manager','admin'],d:'An assistant on every page.',
+  b:['Open with ⌘J and ask in plain words','Reads only what you may read, and cites it','Proposes changes as cards you confirm','Warns when data tries to instruct the AI'],w:'⌘J anywhere',ai:'The whole feature'},
+ {n:'Automations',i:'bolt',r:['manager','admin'],d:'"When this happens, if that is true, do this."',
+  b:['Rules written as sentences','Ticket, task, project and deadline triggers','Test on a real item before switching on','Run log and loop protection'],w:'Automations'},
+ {n:'Reports',i:'chart',r:['manager','admin'],d:'How the desk, the projects and the time are going.',
+  b:['Deadlines met, response times, ratings, leaderboard','Project health, throughput, milestone slips','When requests arrive, by hour and day','CSV export, print layout, saved views'],w:'Reports',ai:'One-line insights'},
+ {n:'Files and docs',i:'paper',r:['agent','manager','admin','requester'],d:'Attachments and living project documents.',
+  b:['Attach files to tickets, tasks and projects','Image preview, size and type limits','Project docs with version history','One page listing every file'],w:'Files, and inside each item'},
+ {n:'Email intake',i:'ask',r:['manager','admin','requester'],d:'Requests that arrive by email become tickets.',
+  b:['Reads the shared mailbox through an email MCP server (Gmail, Outlook, IMAP)','AI decides what is a request; instructions hidden in emails are ignored','Known senders get a ticket and a notification; replies land on the same ticket','Unknown or unclear emails wait for a manager to review'],w:'Email intake (managers and admins)',ai:'Sorting, title and priority'},
+ {n:'Mobile app and voice',i:'bot',r:['requester','agent','manager','admin'],d:'The essentials on iPhone and Android, hands-free if you like.',
+  b:['My work, tickets, notifications and the copilot','Say "add check the VPN logs to my ticket about VPN": the AI finds the ticket, judges how urgent it is and proposes a task for you','Say "confirm" or "cancel"; answers are read aloud','English and French, light and dark'],w:'The ProjectFlow app',ai:'Understands commands and judges priority'},
+ {n:'Workspace admin',i:'gear',r:['manager','admin'],d:'Set up the company and its people.',
+  b:['Members, invitation links, teams','Skills matrix, service catalog, SLA policies','Your profile and notification choices','Audit log (admins)'],w:'Settings'}
+];
+
+const weights=[['Skill level',40],['Free capacity',35],['Speed on this type',15],['Time since last ticket',10]];
+const life=[['New','just sent'],['Queued','waiting for someone'],['Assigned','has an owner'],['In progress','being worked on'],['Pending user','waiting for the requester'],['Resolved','fix delivered'],['Closed','done for good',1],['Cancelled','withdrawn',1]];
+const seats=[['Alice','Requester','Send a request and watch it get routed'],['Karim, Sarah, Omar','Agents','Pick up the ticket, reply, start a timer'],['Sami','Requester, project owner','Propose a project and let the AI plan it'],['Leila','Manager','Approve the plan, a timesheet and a leave request; open Reports'],['Nadia','Admin','Invite someone, build an automation, read the audit log']];
+
+const $=id=>document.getElementById(id);
+let cur=0;
+const drawStep=()=>{
+  $('track').innerHTML=steps.map((s,k)=>`<button class="stop ${k===cur?'on':k<cur?'done':''}" role="tab" aria-selected="${k===cur}" data-k="${k}" type="button"><span class="n">${svg(s.i)}</span><b>${s.t}</b></button>`).join('');
+  const s=steps[cur];
+  $('panel').innerHTML=`<div><p class="mute" style="margin:0">Step ${cur+1} of ${steps.length}</p><h3>${s.h}</h3><ul>${s.b.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+   <dl class="side"><dt>Who</dt><dd>${s.who}</dd><dt>Where in the app</dt><dd>${s.where}</dd><dt>AI's part</dt><dd>${s.ai}</dd></dl>`;
+  $('prev').disabled=cur===0;$('next').disabled=cur===steps.length-1;
+};
+$('track').addEventListener('click',e=>{const b=e.target.closest('.stop');if(b){cur=+b.dataset.k;drawStep()}});
+$('track').addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){cur=Math.max(0,Math.min(steps.length-1,cur+(e.key==='ArrowRight'?1:-1)));drawStep();$('track').querySelector('.on').focus()}});
+$('prev').onclick=()=>{cur--;drawStep()};$('next').onclick=()=>{cur++;drawStep()};
+
+let role=null;
+const drawRoles=()=>{
+  $('rolebtns').innerHTML=[['all','Everyone'],...roles.map(r=>[r.k,r.n])].map(([k,n])=>`<button type="button" data-k="${k}" aria-pressed="${(role||'all')===k}">${n}</button>`).join('');
+  const r=roles.find(x=>x.k===role);
+  $('rolebox').style.display=r?'':'none';
+  if(r)$('rolebox').innerHTML=`<div class="who"><span class="av" style="background:${r.c}">${r.n[0]}</span><div><h3>${r.n}</h3><p class="mute" style="margin:2px 0 0">Demo: ${r.p}</p></div></div>
+    <div><p style="margin-top:0">${r.d}</p><ul class="can">${r.can.map(([a,w])=>`<li>${a}<small>${w}</small></li>`).join('')}</ul></div>`;
+  $('grid').innerHTML=areas.map(a=>`<article class="card ${role&&!a.r.includes(role)?'dim':''}"><span class="ico">${svg(a.i)}</span><h3>${a.n}</h3><p class="mute" style="margin:0">${a.d}</p><ul>${a.b.map(x=>`<li>${x}</li>`).join('')}</ul>${a.ai?`<div class="ai"><b>AI</b> ${a.ai}</div>`:''}<div class="where">Find it: ${a.w}</div></article>`).join('');
+  $('filterhint').textContent=r?`Highlighting what a ${r.n.toLowerCase()} uses.`:'Showing every area. Pick a role above to highlight what they use.';
+};
+$('rolebtns').addEventListener('click',e=>{const b=e.target.closest('button');if(b){role=b.dataset.k==='all'?null:b.dataset.k;drawRoles()}});
+
+$('bars').innerHTML=weights.map(([n,v])=>`<div class="bar"><span>${n}</span><span><i style="width:${v/40*100}%"></i></span><span>${v}%</span></div>`).join('');
+$('life').innerHTML=life.map(([n,d,e],k)=>`${k&&!e?'<span class="arr" aria-hidden="true">→</span>':k?'<span class="arr" aria-hidden="true">·</span>':''}<span class="st ${e?'end':''}">${n}<small>${d}</small></span>`).join('');
+$('seats').innerHTML=seats.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+
+drawStep();drawRoles();
+}
+</script>
+</body>
+</html>

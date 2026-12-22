@@ -1,0 +1,40 @@
+# dependencies
+node_modules
+
+# build outputs
+dist
+build
+*.tsbuildinfo
+coverage
+
+# environment files: only the examples are tracked
+.env
+.env*
+!.env.example
+!*.example
+
+# logs and OS files
+*.log
+.DS_Store
+
+# Supabase CLI state
+supabase/.temp
+supabase/.branches
+
+# Flutter / mobile
+apps/mobile/build/
+apps/mobile/.dart_tool/
+apps/mobile/.idea/
+apps/mobile/*.iml
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/**/ephemeral/
+apps/mobile/ios/Pods/
+apps/mobile/ios/Flutter/.last_build_id
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+
+# stray Xcode build folder
+apps/build/
+
+# tools
+graphify-out
