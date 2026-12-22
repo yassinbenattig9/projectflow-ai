@@ -39,3 +39,6 @@ apps/build/
 # tools
 graphify-out
 .vercel
+
+# test account passwords (never commit)
+TEST_ACCOUNTS.local.md
