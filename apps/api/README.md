@@ -63,7 +63,8 @@ Models: Groq `openai/gpt-oss-20b` (fast) and `openai/gpt-oss-120b` (balanced, de
 
 ```
 src/
-  server.ts            middleware (CORS, secure headers, body limit, auth, AI rate limit), core AI routes, route loader, jobs
+  app.ts               middleware (CORS, secure headers, body limit, auth, AI rate limit), core AI routes, route registry, /cron/jobs
+  server.ts            local Node server: starts app.ts and the job timers
   routes/              feature routes, each default-exports (app) => void: admin, copilot, email, kb
   lib/ctx.ts           env, service-role client, body() validation, role helpers
   lib/ai.ts            structured() for Groq / Claude, untrusted() fencing

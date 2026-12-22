@@ -131,8 +131,8 @@ The database tests load every migration and seed into [PGlite](https://pglite.de
 ## Deploy
 
 1. **Database:** create a Supabase project, then `npx supabase link` and `npx supabase db push` (migrations only; seeds are demo data). In Auth settings, set the site URL and add `<web origin>/reset-password` and `<web origin>/invite/**` to the redirect URLs. See [supabase/README.md](supabase/README.md).
-2. **API:** `docker build -f apps/api/Dockerfile -t projectflow-api .` and run it with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, `PORT`, an AI key and, optionally, the `EMAIL_MCP_*` settings. Health check: `GET /health`. See [apps/api/README.md](apps/api/README.md).
-3. **Web:** build `apps/web` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`; `apps/web/vercel.json` sets SPA rewrites, caching and security headers (any static host works with the same rules).
+2. **API:** `docker build -f apps/api/Dockerfile -t projectflow-api .` and run it with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `WEB_ORIGIN`, `PORT`, an AI key and, optionally, the `EMAIL_MCP_*` settings. Health check: `GET /health`. Or deploy `apps/api` to Vercel as is: `apps/api/vercel.json` builds it, `api/index.js` serves the app as one function, and a daily Vercel Cron calls `/cron/jobs` (set `CRON_SECRET`). Email intake on Vercel needs `EMAIL_MCP_URL`, since a serverless function can't spawn a local MCP process. See [apps/api/README.md](apps/api/README.md).
+3. **Web:** build `apps/web` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL` (leave `VITE_DEMO_PASSWORD` unset on public builds); `apps/web/vercel.json` sets SPA rewrites, caching and security headers (any static host works with the same rules).
 4. **Mobile:** `flutter build ipa` / `flutter build appbundle` with the hosted `--dart-define` values. Store publishing is not set up.
 
 ## Security model

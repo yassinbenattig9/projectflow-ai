@@ -34,14 +34,14 @@ External dependencies are optional at runtime: without an AI key every AI featur
 
 **Supabase** provides Auth (email + password, invitations, password reset), PostgREST over the `public` schema, Realtime (tickets, comments, notifications and other live tables are in the `supabase_realtime` publication), Storage (one private bucket, `attachments`, 25 MB per file, MIME allowlist), and pg_cron.
 
-**The API** (`apps/api/src/server.ts`) does only what needs a secret:
+**The API** (`apps/api/src/app.ts`) does only what needs a secret:
 
 - verifies the caller's Supabase JWT on `/ai/*` and `/v1/*` and builds a Supabase client bound to that JWT, so queries run under RLS as the caller;
 - calls the LLM (Groq when `GROQ_API_KEY` is set, otherwise Anthropic when `ANTHROPIC_API_KEY` is set, otherwise heuristics);
 - uses the service role in a few narrow places: writing AI result columns on rows the caller was allowed to read (`tickets.estimated_minutes`, `ai_summary`, `projects.ai_analysis`), reading sign-in emails from `auth.users` for leads, recording email intake, and deleting orphaned Storage objects;
 - runs two in-process timers: the email intake job and the hourly orphaned-file sweep.
 
-Feature routes are loaded from `apps/api/src/routes/*.ts` at start-up. See [apps/api/README.md](../apps/api/README.md) for the endpoint list.
+Feature routes live in `apps/api/src/routes/*.ts` and are registered in `app.ts` (a test fails if one is missing). See [apps/api/README.md](../apps/api/README.md) for the endpoint list.
 
 **pg_cron** runs four jobs inside Postgres:
 

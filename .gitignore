@@ -38,3 +38,4 @@ apps/build/
 
 # tools
 graphify-out
+.vercel

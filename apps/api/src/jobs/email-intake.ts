@@ -82,22 +82,25 @@ export async function checkOrg(orgId: string, store: IntakeStore = dbStore, cfg:
   }
 }
 
+/** One pass over every org with intake enabled; a no-op when no mailbox is configured. */
+export async function runEmailIntake() {
+  if (!mailConfig()) return;
+  try {
+    const { data, error } = await admin.from("email_intake_settings").select("org_id").eq("enabled", true);
+    if (error) throw error;
+    for (const { org_id } of data ?? []) {
+      const r = await checkOrg(org_id as string);
+      if (r && (r.created || r.needs_review || r.commented || r.error)) console.info("email-intake", org_id, r);
+    }
+  } catch (e) {
+    console.error("email-intake failed", e instanceof Error ? e.message : e);
+  }
+}
+
 // shortcut: in-process timer like storage-gc; with several API instances, move it to one scheduled job.
 export function startEmailIntake() {
   if (!mailConfig()) return;
   const minutes = Math.max(Number(process.env.EMAIL_INTAKE_INTERVAL_MIN) || 5, 1);
-  const run = async () => {
-    try {
-      const { data, error } = await admin.from("email_intake_settings").select("org_id").eq("enabled", true);
-      if (error) throw error;
-      for (const { org_id } of data ?? []) {
-        const r = await checkOrg(org_id as string);
-        if (r && (r.created || r.needs_review || r.commented || r.error)) console.info("email-intake", org_id, r);
-      }
-    } catch (e) {
-      console.error("email-intake failed", e instanceof Error ? e.message : e);
-    }
-  };
-  setTimeout(run, 15_000).unref();
-  setInterval(run, minutes * 60_000).unref();
+  setTimeout(runEmailIntake, 15_000).unref();
+  setInterval(runEmailIntake, minutes * 60_000).unref();
 }
