@@ -337,4 +337,11 @@ export default {
   // for the lead: lib/notes.ts pattern of the "automation" notification type, and its preference row
   "Automation: {x}": "Automatisation : {x}",
   "When an automation notifies you.": "Quand une automatisation vous notifie.",
+  // database rules (raise exception)
+  "unknown % in a condition": "« % » inconnu dans une condition",
+  "an action points to someone or something outside this organization": "Une action vise une personne ou un élément hors de cette organisation",
+  "an automation cannot move to another organization": "Une automatisation ne peut pas changer d'organisation",
+  "this item was not found": "Élément introuvable",
+  "only managers and admins can test automations": "Seuls les managers et les admins peuvent tester les automatisations",
+  "this automation is incomplete": "Cette automatisation est incomplète",
 } satisfies Record<string, string>;

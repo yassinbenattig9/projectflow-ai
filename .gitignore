@@ -42,3 +42,7 @@ graphify-out
 
 # test account passwords (never commit)
 TEST_ACCOUNTS.local.md
+
+# Playwright output
+test-results/
+playwright-report/

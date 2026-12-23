@@ -7,6 +7,7 @@ import { t } from "../../lib/prefs";
 import { useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Role } from "../../lib/types";
+import { alreadyRegistered } from "../onboarding/lib";
 import { asError, roleLabel } from "./kit";
 
 /** Same frame as the Login page: the form on the light side, context on the navy side. */
@@ -180,20 +181,71 @@ export function Invite() {
   );
 }
 
-// ─── signup: only through an invitation
+// ─── signup: a new account that then creates its own workspace (/start); invite links go to /invite
 export function Signup() {
   const [params] = useSearchParams();
   const token = params.get("token");
+  const { session, ready } = useSession();
+  const nav = useNavigate();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [checkEmail, setCheckEmail] = useState(false);
+  const [exists, setExists] = useState(false);
   if (token) return <Navigate to={`/invite/${encodeURIComponent(token)}`} replace />;
+  if (ready && session && !checkEmail) return <Navigate to="/start" replace />;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(), password, options: { data: { full_name: name.trim() }, emailRedirectTo: `${location.origin}/start` },
+    });
+    setBusy(false);
+    if (alreadyRegistered(error)) return setExists(true);
+    if (error) return setError(asError(error));
+    if (!data.session) return setCheckEmail(true); // email confirmation is on: the link brings them to /start
+    nav("/start", { replace: true });
+  };
+  const side = <Side eyebrow={t("Get started")} title={t("Your team's service desk")} accent={t("in two minutes.")}>
+    {t("Create an account, name your workspace and pick a starter template. Joining a colleague's workspace? Open the invite link they sent you instead.")}
+  </Side>;
+
+  if (exists) {
+    return (
+      <AuthShell title={t("You already have an account")} side={side}
+        lead={t("{email} is already registered. Sign in to continue, or reset your password if you've forgotten it.", { email: email.trim() })}>
+        <div className="space-y-3">
+          <Link to="/login" className="btn btn-solid h-12 w-full">{t("Go to sign in")} <Arrow size={15} /></Link>
+          <Link to="/forgot-password" className="btn btn-ghost h-12 w-full">{t("Reset your password")}</Link>
+          <button type="button" className="w-full text-center text-[13.5px] text-mute underline-offset-2 hover:text-fg hover:underline" onClick={() => setExists(false)}>{t("Use another email")}</button>
+        </div>
+      </AuthShell>
+    );
+  }
+  if (checkEmail) {
+    return (
+      <AuthShell title={t("Check your inbox")} side={side}
+        lead={t("We sent a confirmation link to {email}. Open it to finish creating your workspace.", { email: email.trim() })}>
+        <Link to="/login" className="btn btn-ghost h-12 w-full">{t("Back to sign in")}</Link>
+        <p className="mt-4 text-center text-[13.5px] text-mute">{t("Already have an account with this email?")} <Link to="/forgot-password" className="text-fg underline-offset-4 hover:underline">{t("Reset your password")}</Link></p>
+      </AuthShell>
+    );
+  }
   return (
-    <AuthShell title={t("Accounts are by invitation")} side={<Side eyebrow={t("Getting access")} title={t("Ask your admin")} accent={t("for a link.")}>
-      {t("ProjectFlow workspaces are private to each company. A manager or admin creates a personal invite link from Settings → Members.")}
-    </Side>}
-      lead={t("To join your company's workspace, open the invite link a manager or admin sent you.")}>
-      <div className="space-y-3">
-        <Link to="/login" className="btn btn-solid h-12 w-full">{t("I already have an account")} <Arrow size={15} /></Link>
-        <Link to="/login" className="btn btn-ghost h-12 w-full">{t("Try the demo instead")}</Link>
-      </div>
+    <AuthShell title={t("Create your account")} side={side} lead={t("Free to start. You'll set up your workspace next.")}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        <Field id="su-name" label={t("Full name")} required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field id="su-email" label={t("Work email")} type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("you@company.com")} />
+        <Field id="su-pw" label={t("Password")} type="password" required minLength={8} autoComplete="new-password" value={password}
+          onChange={(e) => setPassword(e.target.value)} aria-describedby="su-pw-hint" />
+        <p id="su-pw-hint" className="-mt-2 text-[12.5px] text-mute">{t("At least 8 characters.")}</p>
+        <ErrorNote error={error} />
+        <Submit busy={busy}>{t("Create account")}</Submit>
+        <p className="text-center text-[13.5px]"><Link to="/login" className="text-mute underline-offset-2 hover:text-fg hover:underline">{t("I already have an account")}</Link></p>
+      </form>
     </AuthShell>
   );
 }

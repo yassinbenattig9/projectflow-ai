@@ -4,6 +4,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -16,6 +19,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # No ESLint setup in the repo: strict `tsc` (noUnused*, noUncheckedIndexedAccess) is the static check
       - run: pnpm typecheck
       # DB rules run on PGlite (Postgres in WASM): no database service needed
       - run: pnpm test
@@ -23,3 +27,101 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_ANON_KEY: ci-placeholder
+      - run: pnpm --filter @pf/web check:size
+      # Shipped code must have no high/critical advisories
+      - run: pnpm audit --prod --audit-level high
+      # Dev tooling (build, test, CLI) only runs on our machines and CI; an advisory deep in it often has no fix yet,
+      # so it warns here instead of blocking every merge. Read the step output when it turns yellow.
+      - name: pnpm audit (dev dependencies, warning only)
+        run: pnpm audit --audit-level high
+        continue-on-error: true
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.24.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan the whole history, not just the tip
+      - name: gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          ./gitleaks git --redact --verbose .
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.0
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - run: pnpm install --frozen-lockfile
+      - name: Local Supabase (migrations + seed)
+        run: |
+          supabase start
+          supabase db reset
+      - name: Local env (localstack mode, no AI key → fallback mode)
+        run: |
+          eval "$(supabase status -o env)"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          # the demo seats' password is local-only seed data: read it from the seed, never stored in the workflow
+          DEMO_PASSWORD=$(grep -oE "crypt\('[^']+'" supabase/seed.sql | head -1 | sed -E "s/crypt\('//; s/'$//")
+          test -n "$DEMO_PASSWORD"
+          echo "::add-mask::$DEMO_PASSWORD"
+          { grep -vE '^(SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY|GROQ_API_KEY)=' apps/api/.env.localstack.example
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } > apps/api/.env.localstack
+          { echo "VITE_SUPABASE_URL=$API_URL"
+            echo "VITE_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "VITE_API_URL=http://localhost:8788"
+            echo "VITE_DEMO_PASSWORD=$DEMO_PASSWORD"
+          } > apps/web/.env.localstack.local
+      - name: Start API (:8788) and web (:5174)
+        run: |
+          (cd apps/api && nohup npx tsx --env-file=.env.localstack src/server.ts > ../../api.log 2>&1 &)
+          (cd apps/web && nohup npx vite --mode localstack --port 5174 --strictPort > ../../web.log 2>&1 &)
+          for url in http://localhost:8788/health http://localhost:5174; do
+            for i in $(seq 1 60); do curl -sf "$url" > /dev/null && break; sleep 2; done
+            curl -sf "$url" > /dev/null || { echo "$url did not start"; cat api.log web.log; exit 1; }
+          done
+      - run: pnpm --filter @pf/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @pf/web e2e
+        env:
+          E2E_BASE_URL: http://localhost:5174
+      - if: failure()
+        run: cat api.log web.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

@@ -7,9 +7,12 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { aiEnabled, provider, structured, untrusted } from "./lib/ai.js";
 import { admin, body, env, isStaff, role, type Vars } from "./lib/ctx.js";
+import { limit } from "./lib/limits.js";
 import { sweepOrphans } from "./jobs/storage-gc.js";
 import { runEmailIntake } from "./jobs/email-intake.js";
+import { runOutbox } from "./jobs/outbox.js";
 import adminRoutes from "./routes/admin.js";
+import autopilotRoutes from "./routes/autopilot.js";
 import copilotRoutes from "./routes/copilot.js";
 import emailRoutes from "./routes/email.js";
 import kbRoutes from "./routes/kb.js";
@@ -40,15 +43,8 @@ for (const path of ["/ai/*", "/v1/*"]) app.use(path, async (c, next) => {
   await next();
 });
 
-// shortcut: in-memory rate limit, per process; move to Redis or Postgres when running several instances.
-const hits = new Map<string, number[]>();
-app.use("/ai/*", async (c, next) => {
-  const now = Date.now();
-  const recent = (hits.get(c.get("userId")) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= 30) throw new HTTPException(429, { message: "Too many AI requests, try again in a minute" });
-  hits.set(c.get("userId"), [...recent, now]);
-  await next();
-});
+// per user, per minute and per day, plus a global daily budget; counted in Postgres so all instances share it (lib/limits.ts)
+app.use("/ai/*", async (c, next) => { await limit("ai", c.get("userId")); await next(); });
 
 async function loadTicket(db: SupabaseClient, id: string) {
   const { data } = await db
@@ -278,14 +274,14 @@ app.post("/ai/projects/:id/analyze", async (c) => {
 });
 
 app.onError((err, c) => {
-  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  if (err instanceof HTTPException) return err.res ? err.getResponse() : c.json({ error: err.message }, err.status); // res: 429s carry Retry-After
   console.error(err);
   return c.json({ error: "Internal error" }, 500);
 });
 
 // Feature modules: each file in src/routes default-exports `(app) => void`. Listed statically so serverless bundlers include them
 // (app.test.ts fails if a file in src/routes is missing here).
-export const ROUTES = { admin: adminRoutes, copilot: copilotRoutes, email: emailRoutes, kb: kbRoutes };
+export const ROUTES = { admin: adminRoutes, autopilot: autopilotRoutes, copilot: copilotRoutes, email: emailRoutes, kb: kbRoutes };
 for (const register of Object.values(ROUTES)) register(app);
 
 // Scheduled jobs for serverless hosts (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`); the Node server uses timers instead.
@@ -294,6 +290,7 @@ app.get("/cron/jobs", async (c) => {
   if (!secret || c.req.header("Authorization") !== `Bearer ${secret}`) throw new HTTPException(401, { message: "Unauthorized" });
   const removed = await sweepOrphans();
   await runEmailIntake();
+  await runOutbox();
   return c.json({ ok: true, removed });
 });
 

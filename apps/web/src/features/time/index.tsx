@@ -1,15 +1,14 @@
-import { lazy, Suspense } from "react";
-import { Spinner } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import type { Feature } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 import { Stopwatch } from "./icons";
-import { RunningTimerChip } from "./TimeTracker";
 
-const TimePage = lazy(() => import("./TimePage"));
+const TimePage = lazyPage(() => import("./TimePage"));
+const RunningTimerChip = lazyPage(() => import("./TimeTracker").then((m) => ({ default: m.RunningTimerChip })), null);
 const staff = (me: { isStaff: boolean }) => me.isStaff;
 
 export const feature: Feature = {
-  routes: [{ path: "time", element: <Suspense fallback={<div className="grid h-40 place-items-center text-mute"><Spinner /></div>}><TimePage /></Suspense> }],
+  routes: [{ path: "time", element: <TimePage /> }],
   topbar: [RunningTimerChip],
   nav: [{ to: "/app/time", label: () => t("Time"), icon: <Stopwatch size={16} />, order: 50, show: staff }],
   commands: [

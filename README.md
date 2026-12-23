@@ -126,7 +126,7 @@ pnpm test
 cd apps/mobile && flutter test && flutter analyze
 ```
 
-The database tests load every migration and seed into [PGlite](https://pglite.dev) (no Docker) and check the rules as each persona with RLS, column grants and triggers in force: routing, the lifecycle, SLA, projects, tasks and task↔ticket links, knowledge base, time and leave, invitations, automations, storage access, reports, copilot privacy, email intake, isolation between organisations, and an audit of every function exposed to signed-in users. Web tests cover i18n coverage (every string has French, placeholders match), notification types and the pure logic. Mobile tests cover voice intents, spoken text and the ticket moves. CI runs typecheck, tests and the production web build on every push to `main` and on pull requests (`.github/workflows/ci.yml`).
+The database tests load every migration and seed into [PGlite](https://pglite.dev) (no Docker) and check the rules as each persona with RLS, column grants and triggers in force: routing, the lifecycle, SLA, projects, tasks and task↔ticket links, knowledge base, time and leave, invitations, automations, storage access, reports, copilot privacy, email intake, isolation between organisations, and an audit of every function exposed to signed-in users. Web tests cover i18n coverage (every string has French, placeholders match), notification types and the pure logic. Mobile tests cover voice intents, spoken text and the ticket moves. CI runs typecheck, tests, the production web build and its size budget, `pnpm audit`, a gitleaks secret scan, Flutter analyze and tests, and Playwright end-to-end tests against a local Supabase on every push to `main` and on pull requests (`.github/workflows/ci.yml`). Run the E2E tests locally with `pnpm --filter @pf/web e2e` while the localstack web app is up on :5174 (`npx playwright install chromium` once).
 
 ## Deploy
 
@@ -135,15 +135,19 @@ The database tests load every migration and seed into [PGlite](https://pglite.de
 3. **Web:** build `apps/web` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL` (leave `VITE_DEMO_PASSWORD` unset on public builds); `apps/web/vercel.json` sets SPA rewrites, caching and security headers (any static host works with the same rules).
 4. **Mobile:** `flutter build ipa` / `flutter build appbundle` with the hosted `--dart-define` values. Store publishing is not set up.
 
+**Self-serve signup.** Anyone can create an account at `/signup` (email and password through Supabase Auth) and then set up a workspace at `/start`: name, time zone and a starter template (IT support, HR, facilities, agency or blank), then optional invite links for teammates. The `create_workspace` RPC makes the creator the workspace's admin and seeds applications, intervention types, SLA policies, KB categories, working hours and two example automations, in English or French. Each person can create one workspace per 24 hours and three in total. If the hosted project requires email confirmation, the signup page shows "check your inbox" and the confirmation link lands on `/start`, so add `<web origin>/start` to the Auth redirect URLs. Signed-in people without a workspace are sent to `/start`; people joining an existing one use their invite link instead.
+
 ## Security model
 
 - Row-Level Security on every table; a second organisation sees nothing (tested).
 - Column-level grants keep server-controlled fields (SLA dates, AI results, counters) out of clients' reach; triggers enforce the state machines for everyone.
 - Security-definer functions use an empty `search_path`, are revoked from `anon`, and must be declared to pass an automated audit test. Changes to configuration and approvals are written to an admin-only audit log.
 - AI output is schema-validated, ids are checked, untrusted text is fenced, and the copilot can only propose; the user's own session applies the change.
-- Rate limits on AI and the copilot; 1 MB request bodies; CORS restricted to the web origin; security headers on API and web.
+- Rate limits and daily AI quotas (per user, plus a global daily budget) counted in Postgres, so they hold across serverless instances; tune them in the `quota_limits` table, no env vars needed. 1 MB request bodies; CORS restricted to the web origin; security headers on API and web.
 
 Details and the vulnerability reporting process: [docs/SECURITY.md](docs/SECURITY.md).
+
+Operations (backups and restore, key rotation, switching AI or email off, incidents, deploy and rollback, logs): [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Project structure
 
@@ -157,13 +161,13 @@ supabase/
   seed.sql      demo organisation and users
   seeds/        per-feature demo data
 brand/          logo (SVG + PNG), colours, usage rules
-docs/           architecture, UML, security, features, email intake, feature guide
+docs/           architecture, UML, security, runbook, features, email intake, feature guide
 .github/        CI workflow
 ```
 
 ## Roadmap and known limits
 
-- Rate limits, the email intake timer and the orphaned-file sweep run in the API process. With several instances, move limits to Redis or Postgres and the jobs to one scheduler.
+- The email intake timer and the orphaned-file sweep run in the API process (or the daily cron). With several long-running instances, move the jobs to one scheduler. Rate limits are already shared through Postgres.
 - Invitations and notifications are in-app only; there is no outgoing email, so email senders are not answered by mail.
 - One email MCP server per API instance; organisations are separated by mailbox label.
 - The copilot's tool loop needs Groq; with only an Anthropic key, the copilot falls back to its command parser.

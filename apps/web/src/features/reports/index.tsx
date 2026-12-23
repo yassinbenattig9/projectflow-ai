@@ -1,15 +1,14 @@
-import { lazy, Suspense } from "react";
 import { Chart } from "../../components/icons";
-import { Spinner } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import type { Feature } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 
-const Reports = lazy(() => import("./Reports"));
+const Reports = lazyPage(() => import("./Reports"));
 const staff = (me: { isStaff: boolean }) => me.isStaff;
 const lead = (me: { isLead: boolean }) => me.isLead;
 
 export const feature: Feature = {
-  routes: [{ path: "reports", element: <Suspense fallback={<div className="grid h-40 place-items-center text-mute"><Spinner /></div>}><Reports /></Suspense> }],
+  routes: [{ path: "reports", element: <Reports /> }],
   nav: [{ to: "/app/reports", label: () => t("Reports"), icon: <Chart size={16} />, order: 60, show: staff }],
   commands: [
     { label: () => t("Reports overview"), to: "/app/reports", show: staff },

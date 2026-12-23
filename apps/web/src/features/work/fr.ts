@@ -324,4 +324,10 @@ export default {
   "this status change is not allowed": "ce changement de statut n'est pas autorisé",
   "you can't add tasks to this project": "vous ne pouvez pas ajouter de tâches à ce projet",
   "you can't edit one of these tasks": "vous ne pouvez pas modifier l'une de ces tâches",
+  // lists and load errors (shared: QueryError, Tickets, My work)
+  "We couldn't load this.": "Impossible de charger ces données.",
+  "Check your connection and try again.": "Vérifiez votre connexion et réessayez.",
+  "Load more": "Afficher plus",
+  "{n} of {total} tickets": "{n} tickets sur {total}",
+  "Ticket list": "Liste des tickets",
 } satisfies Record<string, string>;

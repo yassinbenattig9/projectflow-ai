@@ -30,6 +30,8 @@ export const NOTIFY_TYPES: NotifyType[] = [
   { type: "leave_decision", area: leave, who: "all", label: () => t("Leave decisions"), hint: () => t("When your time off is approved or declined.") },
   { type: "automation", area: () => t("Automations"), who: "all", label: () => t("Automations"), hint: () => t("When an automation notifies you.") },
   { type: "email_intake", area: tickets, who: "all", label: () => t("Requests by email"), hint: () => t("When your email becomes a ticket, and for leads, emails to review.") },
+  { type: "approval_requested", area: () => t("Approvals"), who: "all", label: () => t("Approvals to give"), hint: () => t("When a ticket waits for your approval.") },
+  { type: "approval_decided", area: () => t("Approvals"), who: "all", label: () => t("Approval decisions"), hint: () => t("When an approval on your ticket is granted or rejected.") },
   { type: "member_joined", area: members, who: "lead", label: () => t("Invitation accepted"), hint: () => t("When someone you invited joins.") },
 ];
 

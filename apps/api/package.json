@@ -7,7 +7,8 @@
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "email:tools": "tsx --env-file-if-exists=.env scripts/email-mcp-tools.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

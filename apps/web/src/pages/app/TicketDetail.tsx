@@ -8,7 +8,9 @@ import { PRIORITY, STATUS, ago, duration, ticketRef, useCatalog, useLive, usePeo
 import { locale, t as tr } from "../../lib/prefs"; // `t` is the ticket in this file
 import { useMe } from "../../lib/session";
 import { FeaturePanels } from "../../features/Panels";
+import { APPROVAL_EVENTS, GateBadge, blocks, gateText, useApprovalGate } from "../../features/approvals/gate";
 import { TimeTracker } from "../../features/time/TimeTracker";
+import { fieldEventText } from "../../features/fields";
 import { api, errorText, supabase } from "../../lib/supabase";
 import type { Priority, Ticket, TicketStatus } from "../../lib/types";
 
@@ -33,12 +35,14 @@ function actionsFor(t: Ticket, me: { id: string; isStaff: boolean; isLead: boole
 }
 
 const EVENT_TEXT: Record<string, (e: Event, name: (id: string | null) => string) => string> = {
+  field: (e) => fieldEventText(e.to_value),
   created: () => tr("opened the request"),
   status: (e) => tr("moved it to {x}", { x: STATUS[e.to_value as TicketStatus]?.label ?? e.to_value ?? "" }),
   assigned: (e, n) => tr("assigned it to {x}", { x: n(e.to_value) }),
   priority: (e) => tr("changed priority to {x}", { x: PRIORITY[e.to_value as Priority]?.label ?? e.to_value ?? "" }),
   comment: () => tr("replied"),
   note: () => tr("added an internal note"),
+  ...APPROVAL_EVENTS,
 };
 
 // Routing runs inside the requester's own insert/update, so its events carry the requester as actor.
@@ -53,7 +57,8 @@ function Clock({ t, now }: { t: Ticket; now: number }) {
   if (t.resolved_at) return <><p className="eyebrow mb-1">{tr("Resolved in")}</p><p className="text-[40px] font-medium leading-none tracking-[-0.04em] tabular">{duration((Date.parse(t.resolved_at) - Date.parse(t.created_at)) / 60000)}</p></>;
   if (!t.resolution_due || ["closed", "cancelled"].includes(t.status)) return null;
   const left = Math.round((Date.parse(t.resolution_due) - now) / 60000);
-  const due = new Date(t.resolution_due).toLocaleString(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // a weekday alone is ambiguous more than 6 days away
+  const due = new Date(t.resolution_due).toLocaleString(locale(), { weekday: "short", ...(Math.abs(left) > 6 * 1440 && { day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" });
   if (left < 0) return <><p className="eyebrow mb-1">{tr("Deadline missed")}</p><p className="text-[40px] font-medium leading-none tracking-[-0.04em] text-rose tabular">{tr("{x} late", { x: duration(-left) })}</p><p className="mt-2 text-[14px] text-mute">{tr("Was due {due}. Managers have been alerted.", { due })}</p></>;
   const h = Math.floor(left / 60), m = left % 60;
   return (
@@ -130,6 +135,7 @@ export default function TicketDetail() {
   useLive("tickets", [tKey], `id=eq.${id}`);
   useLive("ticket_comments", [cKey, eKey], `ticket_id=eq.${id}`);
   useLive("ticket_events", [eKey], `ticket_id=eq.${id}`);
+  const gate = useApprovalGate(id);
 
   const { data: t, isPending, error } = useQuery({
     queryKey: tKey,
@@ -194,7 +200,7 @@ export default function TicketDetail() {
   const assignee = t.assignee_id ? people?.get(t.assignee_id) : null;
   const requester = people?.get(t.requester_id);
   const actions = actionsFor(t, me);
-  const agents = [...(people?.values() ?? [])].filter((p) => p.role === "agent");
+  const agents = [...(people?.values() ?? [])].filter((p) => p.role !== "requester"); // any staff can own a ticket; routing only picks agents
   const canComment = !["closed", "cancelled"].includes(t.status);
 
   const feed = [
@@ -214,11 +220,12 @@ export default function TicketDetail() {
       <div className="mt-8 divide-y divide-line border-t border-line text-[14px]">
         <div className="py-4">
           <p className="eyebrow mb-2">{tr("Owner")}</p>
-          {me.isLead && !["resolved", "closed", "cancelled"].includes(t.status) ? (
+          {me.isLead && !["resolved", "closed", "cancelled"].includes(t.status) ? (<>
             <select aria-label={tr("Reassign")} className="field !py-2 text-[14px]" value={t.assignee_id ?? ""} onChange={(e) => e.target.value && patch.mutate({ assignee_id: e.target.value })}>
               <option value="" disabled>{tr("Unassigned")}</option>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
             </select>
+            {t.status === "queued" && <p className="mt-2 text-[12.5px] text-mute">{tr("Automatic routing only picks agents with a matching skill.")} <Link to="/app/settings/skills" className="underline underline-offset-2 hover:text-fg">{tr("Set up skills")}</Link></p>}</>
           ) : assignee ? (
             <span className="flex items-center gap-2.5"><Avatar name={assignee.full_name} color={assignee.avatar_color} size={28} /><span>{assignee.full_name}<span className="block text-[12.5px] text-mute">{assignee.title}</span></span></span>
           ) : me.isStaff && t.status === "queued" ? (
@@ -249,7 +256,7 @@ export default function TicketDetail() {
     <Split railLabel={tr("Deadline and routing")} rail={rail}>
         <nav className="mb-4 text-[13px] text-mute" aria-label={tr("Breadcrumb")}><Link to="/app/tickets" className="hover:text-fg hover:underline">{tr("Tickets")}</Link> / {ticketRef(t.number)}{app ? ` · ${app.name}` : ""}</nav>
         <div className="animate-rise">
-          <div className="mb-3 flex flex-wrap items-center gap-2"><StatusPill status={t.status} /><PriorityTag priority={t.priority} />{t.reopen_count > 0 && <span className="text-[12px] font-medium text-rose-ink">{tr("Reopened ×{n}", { n: t.reopen_count })}</span>}</div>
+          <div className="mb-3 flex flex-wrap items-center gap-2"><StatusPill status={t.status} /><PriorityTag priority={t.priority} /><GateBadge gate={gate} />{t.reopen_count > 0 && <span className="text-[12px] font-medium text-rose-ink">{tr("Reopened ×{n}", { n: t.reopen_count })}</span>}</div>
           <h1 className="text-[clamp(26px,3vw,32px)] font-medium leading-[1.1] tracking-[-0.035em]">{t.title}</h1>
           <p className="mt-2 text-[14px] text-mute">{tr("Opened by {name}", { name: requester?.full_name ?? "—" })} · {ago(t.created_at)}</p>
         </div>
@@ -257,7 +264,8 @@ export default function TicketDetail() {
         {actions.length > 0 && (
           <div className="mt-6 flex flex-wrap gap-2">
             {actions.map((a) => (
-              <button key={a.to + a.label} className={`btn btn-${a.tone}`} disabled={transition.isPending} onClick={() => transition.mutate(a.to)}>
+              <button key={a.to + a.label} className={`btn btn-${a.tone}`} disabled={transition.isPending || blocks(gate, a.to)}
+                title={blocks(gate, a.to) ? gateText(gate) : undefined} onClick={() => transition.mutate(a.to)}>
                 {transition.isPending && transition.variables === a.to ? <Spinner /> : a.label}
               </button>
             ))}

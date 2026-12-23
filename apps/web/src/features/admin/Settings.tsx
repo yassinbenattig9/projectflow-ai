@@ -13,6 +13,7 @@ const Skills = lazy(() => import("./Skills"));
 const Catalog = lazy(() => import("./Catalog"));
 const Sla = lazy(() => import("./Sla"));
 const Audit = lazy(() => import("./Audit"));
+const AiUsage = lazy(() => import("./AiUsage"));
 
 type Me = ReturnType<typeof useMe>;
 const TABS: { path: string; label: () => string; el: ReactNode; can: (me: Me) => boolean }[] = [
@@ -24,6 +25,7 @@ const TABS: { path: string; label: () => string; el: ReactNode; can: (me: Me) =>
   { path: "catalog", label: () => t("Service catalog"), el: <Catalog />, can: (me) => me.isLead },
   { path: "sla", label: () => t("SLA policies"), el: <Sla />, can: (me) => me.isLead },
   { path: "audit", label: () => t("Audit log"), el: <Audit />, can: (me) => me.role === "admin" },
+  { path: "ai-usage", label: () => t("AI usage"), el: <AiUsage />, can: (me) => me.role === "admin" },
 ];
 
 export default function Settings() {

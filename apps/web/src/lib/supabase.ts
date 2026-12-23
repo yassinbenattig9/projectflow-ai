@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { FR } from "./fr";
 import { t } from "./prefs";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -15,7 +16,7 @@ export async function api<T>(path: string, body?: unknown, method: "GET" | "POST
     method,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
-  });
+  }).catch(() => { throw new Error(t("Couldn't reach the server. Check your connection and try again.")); }); // network/CORS: the browser's "Failed to fetch" means nothing to people
   const { data } = await supabase.auth.getSession();
   let res = await call(data.session?.access_token ?? "");
   if (res.status === 401 && data.session) {
@@ -25,12 +26,22 @@ export async function api<T>(path: string, body?: unknown, method: "GET" | "POST
     res = await call(fresh.session.access_token);
   }
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+  // 5xx bodies ("Internal error") say nothing useful and aren't meant for people; API 4xx messages are translated here
+  if (res.status >= 500) throw new Error(t("Something went wrong"));
+  if (!res.ok) throw new Error(json.error ? t(json.error) : t("Request failed ({status})", { status: res.status }));
   return json;
 }
+
+// Messages raised with values (raise exception 'transition % → % not allowed'): the French key keeps the % slots, filled in order.
+const TEMPLATES = Object.keys(FR).filter((k) => k.includes("%") && !k.includes("{"))
+  .map((k) => [new RegExp(`^${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "(.+?)")}$`), k] as const);
+const fill = (m: string) => {
+  for (const [re, k] of TEMPLATES) { const v = m.match(re); if (v) { let i = 1; return t(k).replace(/%/g, () => v[i++] ?? ""); } }
+  return t(m);
+};
 
 /** Postgres errors from our triggers carry human text; strip the noise. */
 export const errorText = (e: unknown) => {
   const m = (e as { message?: string })?.message?.replace(/^.*?exception:\s*/i, "");
-  return m ? t(m) : t("Something went wrong");
+  return m ? fill(m) : t("Something went wrong");
 };

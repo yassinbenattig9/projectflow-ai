@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { Plus } from "../../components/icons";
-import { Empty, Page, PageHeader } from "../../components/ui";
+import { Empty, Page, PageHeader, QueryError } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { preferLang, useArticles, useCategories } from "./data";
@@ -9,12 +9,15 @@ import { ArticleRow } from "./parts";
 export default function Category() {
   const { id } = useParams();
   const me = useMe();
-  const { data: categories, isPending: catsPending } = useCategories(me.orgId);
-  const { data: articles = [], isPending } = useArticles(me.orgId);
+  const cats = useCategories(me.orgId);
+  const arts = useArticles(me.orgId);
+  const { data: categories, isPending: catsPending } = cats;
+  const { data: articles = [], isPending } = arts;
   const category = categories?.find((c) => c.id === id);
   const items = preferLang(articles).filter((a) => a.category_id === id).sort((a, b) =>
     Number(a.status !== "published") - Number(b.status !== "published") || a.title.localeCompare(b.title));
 
+  if (cats.isError || arts.isError) return <Page><QueryError error={cats.error ?? arts.error} onRetry={() => { cats.refetch(); arts.refetch(); }} /></Page>;
   if (!catsPending && !category) return <Page><Empty title={t("Topic not found")} action={<Link to="/app/kb" className="btn btn-ghost">{t("Back to the knowledge base")}</Link>} /></Page>;
 
   return (

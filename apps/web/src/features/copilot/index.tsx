@@ -7,11 +7,13 @@ import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Feature, PanelProps } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 import { quickActions } from "./context";
-import { LinkedTasks, LinkedTicket } from "./Links";
 import { copilot, useCopilot } from "./store";
 
 const Panel = lazy(() => import("./Panel"));
+const LinkedTasks = lazyPage(() => import("./Links").then((m) => ({ default: m.LinkedTasks })), null);
+const LinkedTicket = lazyPage(() => import("./Links").then((m) => ({ default: m.LinkedTicket })), null);
 
 /** Top-bar button and ⌘J. Mounts the panel on first open and keeps it mounted, so the conversation survives navigation. */
 function CopilotLauncher() {

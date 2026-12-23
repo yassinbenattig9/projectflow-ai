@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Vars } from "../lib/ctx";
 
+// the shared quota (lib/limits) calls Postgres through fetch, which these tests stub with model replies
+vi.mock("../lib/limits.js", () => ({ limit: async () => {} }));
+
 // copilot.ts imports lib/ctx, which validates env at import time
 let route: typeof import("./copilot");
 let loop: typeof import("../lib/copilot/loop");

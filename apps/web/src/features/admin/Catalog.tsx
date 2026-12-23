@@ -85,7 +85,7 @@ export default function Catalog() {
   return (
     <div className="space-y-6">
       {dialog}
-      <Section title={t("Applications")} hint={t("The systems people ask for help with. Inactive ones disappear from new requests but stay on past tickets.")}
+      <Section title={t("Applications")} hint={t("The services people ask for help with. Inactive ones disappear from new requests but stay on past tickets.")}
         actions={<button className="btn btn-ghost btn-sm" onClick={() => { save.reset(); setEditing({ table: "applications", row: { name: "", color: APP_PALETTE[data.apps.length % APP_PALETTE.length]!.hex, is_active: true } }); }}><Plus size={14} /> {t("Add application")}</button>}>
         {!data.apps.length ? <p className="text-[14px] text-mute">{t("No applications yet.")}</p> : (
           <ul className="divide-y divide-line border-y border-line">

@@ -15,6 +15,7 @@ const PATTERNS = [
   "{x} tasks created", "Week of {x}", "Week of {x}: {y}", "No other qualified engineer is free: assign it by hand",
   "Urgent ticket still unassigned", "Resolution SLA breached",
   "Your email became {ref}", "Ticket from email: {ref}", "Email to review: {x}",
+  "Approval needed: {ref}", "Approval granted on {ref}", "All approvals granted on {ref}", "Approval rejected on {ref}",
 ];
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

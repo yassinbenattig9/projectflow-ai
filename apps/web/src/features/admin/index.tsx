@@ -1,13 +1,13 @@
-import { lazy } from "react";
 import { t } from "../../lib/prefs";
 import type { Feature, Viewer } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 import { Gear } from "./kit";
 
-const Settings = lazy(() => import("./Settings"));
-const Invite = lazy(() => import("./AuthPages").then((m) => ({ default: m.Invite })));
-const Signup = lazy(() => import("./AuthPages").then((m) => ({ default: m.Signup })));
-const Forgot = lazy(() => import("./AuthPages").then((m) => ({ default: m.ForgotPassword })));
-const Reset = lazy(() => import("./AuthPages").then((m) => ({ default: m.ResetPassword })));
+const Settings = lazyPage(() => import("./Settings"));
+const Invite = lazyPage(() => import("./AuthPages").then((m) => ({ default: m.Invite })));
+const Signup = lazyPage(() => import("./AuthPages").then((m) => ({ default: m.Signup })));
+const Forgot = lazyPage(() => import("./AuthPages").then((m) => ({ default: m.ForgotPassword })));
+const Reset = lazyPage(() => import("./AuthPages").then((m) => ({ default: m.ResetPassword })));
 
 const lead = (me: Viewer) => me.isLead;
 

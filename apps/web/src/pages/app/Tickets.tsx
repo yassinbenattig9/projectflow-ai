@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus, Search } from "../../components/icons";
-import { Avatar, Empty, PageHeader, PriorityTag, SlaBar, Split, StatusPill } from "../../components/ui";
+import { Avatar, Empty, PageHeader, PriorityTag, QueryError, SlaBar, Spinner, Split, StatusPill } from "../../components/ui";
 import { OPEN_STATUSES, PRIORITY, ago, duration, ticketRef, useCatalog, useLive, usePeople } from "../../lib/data";
+import { PAGE, after, flatten, likeText, nextCursor, ticketNumber, type Cursor } from "../../lib/lists";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
@@ -22,7 +23,7 @@ type View = (typeof VIEWS)[number]["id"];
 /** Tickets nobody has yet, oldest first: what routing will place as soon as someone qualified frees up. */
 function QueueRail({ orgId }: { orgId: string }) {
   const { data: catalog } = useCatalog(orgId);
-  const { data = [], isPending } = useQuery({
+  const { data = [], isPending, isError, error, refetch } = useQuery({
     queryKey: ["tickets", orgId, "queue-rail"],
     queryFn: async () => {
       const { data, error } = await supabase.from("tickets").select("*").eq("org_id", orgId).eq("status", "queued").order("created_at").limit(8);
@@ -30,6 +31,7 @@ function QueueRail({ orgId }: { orgId: string }) {
       return data as Ticket[];
     },
   });
+  if (isError) return <><p className="eyebrow mb-2">{t("Up next in the queue")}</p><QueryError error={error} onRetry={() => refetch()} compact /></>;
   return (
     <>
       <p className="eyebrow mb-2">{t("Up next in the queue")}</p>
@@ -60,27 +62,37 @@ export default function Tickets() {
   const [prio, setPrio] = useState<Priority | "">("");
   const { data: people } = usePeople(me.orgId);
   const { data: catalog } = useCatalog(me.orgId);
-  const key = ["tickets", me.orgId, view, prio];
-  useLive("tickets", [["tickets", me.orgId]]);
+  // the search runs in the database (all pages, not just the loaded ones), a beat after typing stops
+  const [term, setTerm] = useState("");
+  useEffect(() => { const h = setTimeout(() => setTerm(q.trim()), 250); return () => clearTimeout(h); }, [q]);
+  useLive("tickets", [["tickets", me.orgId]], `org_id=eq.${me.orgId}`);
 
-  const { data = [], isPending } = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      // shortcut: first 150 rows, no pagination yet; add cursor pagination once lists grow past that.
-      let query = supabase.from("tickets").select("*").eq("org_id", me.orgId).order("created_at", { ascending: false }).limit(150);
+  const list = useInfiniteQuery({
+    queryKey: ["tickets", me.orgId, view, prio, term],
+    initialPageParam: undefined as Cursor | undefined,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ pageParam }) => {
+      // exact count on the first page only: the filtered set is index-backed (org_id, status, priority)
+      let query = supabase.from("tickets").select("*", { count: pageParam ? undefined : "exact" }).eq("org_id", me.orgId)
+        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGE);
       if (view === "open") query = query.in("status", OPEN_STATUSES);
       if (view === "mine") query = me.isStaff ? query.eq("assignee_id", me.id).in("status", OPEN_STATUSES) : query.eq("requester_id", me.id);
       if (view === "queued") query = query.eq("status", "queued");
       if (view === "done") query = query.in("status", ["resolved", "closed"]);
       if (prio) query = query.eq("priority", prio);
-      const { data, error } = await query;
+      const n = ticketNumber(term);
+      if (n !== null) query = query.eq("number", n);
+      else if (term) query = query.ilike("title", likeText(term));
+      if (pageParam) query = query.or(after("created_at", false, pageParam));
+      const { data, error, count } = await query;
       if (error) throw error;
-      return data as Ticket[];
+      return { rows: data as Ticket[], count };
     },
+    getNextPageParam: (last) => nextCursor(last.rows, (r) => r.created_at),
   });
-
-  const needle = q.trim().toLowerCase();
-  const rows = needle ? data.filter((t) => t.title.toLowerCase().includes(needle) || ticketRef(t.number).toLowerCase().includes(needle)) : data;
+  const rows = flatten(list.data?.pages.map((p) => p.rows));
+  const total = list.data?.pages[0]?.count ?? null;
+  const needle = term;
   const appName = (id: string | null) => catalog?.apps.find((a) => a.id === id);
 
   return (
@@ -111,14 +123,36 @@ export default function Tickets() {
         </label>
       </div>
 
-      {isPending ? (
+      {list.isError && !list.data ? (
+        <QueryError error={list.error} onRetry={() => list.refetch()} />
+      ) : list.isPending ? (
         <div className="space-y-2">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton h-14" />)}</div>
       ) : rows.length === 0 ? (
         <Empty title={needle ? t("No ticket matches “{q}”", { q }) : t("Nothing here")} action={<Link to="/app/tickets/new" className="btn btn-ghost">{t("Create a request")}</Link>}>
           {needle ? t("Try another word or clear the filters.") : view === "queued" ? t("The queue is empty: every ticket has an owner.") : t("Tickets will show up here as soon as they're created.")}
         </Empty>
       ) : (
-        <div className="card overflow-x-auto">
+        <>
+        {/* phones: one card per ticket; the table needs room */}
+        <ul className="card divide-y divide-line md:hidden" aria-label={t("Ticket list")}>
+          {rows.map((x) => {
+            const owner = x.assignee_id ? people?.get(x.assignee_id) : null;
+            return (
+              <li key={x.id}>
+                <Link to={`/app/tickets/${x.id}`} className="block px-4 py-3 hover:bg-fg/[.025]">
+                  <span className="block truncate font-medium"><span className="mr-2 text-[12.5px] font-normal text-mute">{ticketRef(x.number)}</span>{x.title}</span>
+                  <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
+                    <StatusPill status={x.status} /><PriorityTag priority={x.priority} />
+                    <span className="text-mute">{owner ? owner.full_name.split(" ")[0] : t("Unassigned")}</span>
+                    <span className="ml-auto text-dim">{ago(x.created_at)}</span>
+                  </span>
+                  <span className="mt-2 block"><SlaBar ticket={x} /></span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="card hidden overflow-x-auto md:block">
           <table className="w-full min-w-[860px] text-left text-[14px]">
             <thead className="border-b border-line text-[12.5px] text-mute">
               <tr>
@@ -156,6 +190,16 @@ export default function Tickets() {
             </tbody>
           </table>
         </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-mute">
+          <span className="tabular" aria-live="polite">{total != null && t("{n} of {total} tickets", { n: rows.length, total })}</span>
+          {list.isFetchNextPageError && <span role="alert" className="text-bad">{t("We couldn't load this.")}</span>}
+          {list.hasNextPage && (
+            <button type="button" className="btn btn-ghost" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+              {list.isFetchingNextPage ? <Spinner /> : list.isFetchNextPageError ? t("Try again") : t("Load more")}
+            </button>
+          )}
+        </div>
+        </>
       )}
     </Split>
   );

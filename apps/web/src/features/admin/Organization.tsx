@@ -62,7 +62,7 @@ export default function Organization() {
         </div>
       </Section>
 
-      <Section title={t("Working hours")} hint={t("Stored for business-hours SLA calendars. Deadlines are counted around the clock for now.")}>
+      <Section title={t("Working hours")} hint={t("Used by SLA policies set to count business hours only.")}>
         <fieldset className="space-y-4">
           <legend className="sr-only">{t("Working hours")}</legend>
           <div className="grid gap-4 sm:grid-cols-2">

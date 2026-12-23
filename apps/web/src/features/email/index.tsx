@@ -1,9 +1,8 @@
-import { lazy, Suspense } from "react";
-import { Spinner } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import type { Feature } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 
-const EmailIntake = lazy(() => import("./EmailIntake"));
+const EmailIntake = lazyPage(() => import("./EmailIntake"));
 const lead = (me: { isLead: boolean }) => me.isLead;
 
 export const Envelope = ({ size = 16 }: { size?: number }) => (
@@ -14,7 +13,7 @@ export const Envelope = ({ size = 16 }: { size?: number }) => (
 );
 
 export const feature: Feature = {
-  routes: [{ path: "email", element: <Suspense fallback={<div className="grid h-40 place-items-center text-mute"><Spinner /></div>}><EmailIntake /></Suspense> }],
+  routes: [{ path: "email", element: <EmailIntake /> }],
   nav: [{ to: "/app/email", label: () => t("Email intake"), icon: <Envelope />, order: 87, section: "admin", show: lead }],
   commands: [
     { label: () => t("Email intake"), to: "/app/email", show: lead },

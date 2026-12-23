@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useMemo, useState, type FormEvent } from "react";
 import { Plus } from "../../components/icons";
-import { Empty, Page, PageHeader, PriorityTag, useToast } from "../../components/ui";
+import { Empty, Page, PageHeader, PriorityTag, QueryError, useToast } from "../../components/ui";
 import { COLUMNS, PRIORITY, usePeople, type Person } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
@@ -199,7 +199,7 @@ export function TaskBoard({ tasks, projectId, loading }: { tasks: WorkTask[]; pr
 export default function BoardPage() {
   const me = useMe();
   const [filters, , clear] = useFilters();
-  const { data: tasks, isPending } = useTasks(me.orgId);
+  const { data: tasks, isPending, isError, error, refetch } = useTasks(me.orgId);
   const shown = useMemo(() => applyFilters(tasks ?? [], { ...filters, status: undefined }, me.id), [tasks, filters, me.id]);
   const filtered = (tasks?.length ?? 0) > 0 && shown.length === 0;
 
@@ -209,7 +209,8 @@ export default function BoardPage() {
         {t("Drag cards between columns. Everyone sees the change live.")}
       </PageHeader>
       <FilterBar hide={["status"]} />
-      {filtered
+      {isError && !tasks ? <QueryError error={error} onRetry={() => refetch()} />
+        : filtered
         ? <Empty title={t("No task matches these filters")} action={<button className="btn btn-ghost" onClick={clear}>{t("Clear filters")}</button>}>{t("Try a wider due range or another assignee.")}</Empty>
         : <TaskBoard tasks={shown} loading={isPending} />}
       <TaskDrawerHost />

@@ -1,4 +1,7 @@
 import type { Transaction } from "@electric-sql/pglite";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ALICE, KARIM, LEILA, NADIA, ORG, as, asMany, asRole, bootDb, fails, one } from "./test/db";
@@ -16,7 +19,7 @@ beforeAll(async () => {
 const msg = (over: Record<string, unknown> = {}) => ({
   message_id: `m-${Math.random()}`, thread_id: null, from_email: "alice@atlas.test", from_name: "Alice", subject: "VPN down",
   body: "The VPN fails since this morning.", received_at: new Date().toISOString(), verdict: "request", confidence: 0.9,
-  reason: "Asks for help.", title: "VPN fails", priority: "high", intervention_type_id: null, ...over,
+  reason: "Asks for help.", title: "VPN fails", priority: "high", intervention_type_id: null, auth: "pass", ...over,
 });
 const record = (tx: Transaction, m: Record<string, unknown>) => one<{ s: string }>(tx, `select public.email_intake_record($1, $2::jsonb) s`, [ORG, JSON.stringify(m)]).then((r) => r.s);
 const count = (tx: Transaction, sql: string, p: unknown[] = []) => one<{ n: number }>(tx, `select count(*)::int n from (${sql}) x`, p).then((r) => r.n);
@@ -98,6 +101,34 @@ describe("email intake: recording (service role)", () => {
   }));
 });
 
+describe("email intake: forged senders and loops (S-3)", () => {
+  it("holds a member's address that could not be verified for review, unless the org trusts unverified senders", () => asRole("service_role", null, async (tx) => {
+    for (const auth of ["unknown", "fail", undefined]) {
+      expect(await record(tx, msg({ message_id: `s-${auth}`, auth }))).toBe("needs_review");
+    }
+    expect(await one(tx, `select reason, auth, sender_id from public.email_messages where message_id = 's-fail'`)).toEqual({ reason: "Sender could not be verified", auth: "fail", sender_id: ALICE });
+    expect(await count(tx, `select 1 from public.tickets where requester_id = $1 and title = 'VPN fails'`, [ALICE])).toBe(0);
+    expect(await record(tx, msg({ message_id: "s-ok" }))).toBe("created"); // verified: filed as Alice
+    await tx.query(`update public.email_intake_settings set trust_unverified_senders = true where org_id = $1`, [ORG]);
+    expect(await record(tx, msg({ message_id: "s-trusted", auth: "unknown" }))).toBe("created");
+  }));
+
+  it("does not post a forged staff reply in a known thread", () => asRole("service_role", null, async (tx) => {
+    expect(await record(tx, msg({ message_id: "f1", thread_id: "fth" }))).toBe("created");
+    expect(await record(tx, msg({ message_id: "f2", thread_id: "fth", from_email: "karim@atlas.test", auth: "unknown", body: "Closing this." }))).toBe("needs_review");
+    expect(await count(tx, `select 1 from public.ticket_comments where body = 'Closing this.'`)).toBe(0);
+  }));
+
+  it("ignores auto-replies, even in a known thread, and never records our own sent mail", () => asRole("service_role", null, async (tx) => {
+    expect(await record(tx, msg({ message_id: "a1", thread_id: "ath" }))).toBe("created");
+    expect(await record(tx, msg({ message_id: "a2", thread_id: "ath", subject: "Automatic reply: VPN", auto_reply: true }))).toBe("ignored");
+    expect(await one(tx, `select reason from public.email_messages where message_id = 'a2'`)).toEqual({ reason: "Automatic reply, not processed." });
+    await tx.query(`insert into public.email_outbox (org_id, to_email, subject, body, status, sent_message_id) values ($1, 'alice@atlas.test', 'Re: x', 'Hi', 'sent', 'sent-1')`, [ORG]);
+    expect(await record(tx, msg({ message_id: "sent-1", from_email: "support@atlas.test" }))).toBe("duplicate");
+    expect(await count(tx, `select 1 from public.email_messages where message_id = 'sent-1'`)).toBe(0);
+  }));
+});
+
 describe("email intake: a lead decides", () => {
   it("creates the ticket on the sender's behalf (or the lead's), once", () => as(LEILA, async (tx) => {
     const e = await one<{ status: string; ticket_id: string; decided_by: string }>(tx, `select status, ticket_id, decided_by from public.email_intake_decide($1, true)`, [REVIEW]);
@@ -156,6 +187,39 @@ describe("email intake pipeline (fixture MCP server → classifier → database)
     expect(r).toMatchObject({ created: 0, needs_review: 0, error: expect.stringContaining("not allowed") });
     expect(await count(tx, `select 1 from public.email_messages where message_id like 'fx-%'`)).toBe(0);
     expect(await job.checkOrg(ORG, store(tx), { ...cfg, mailboxes: ["support", "inbox"] })).toMatchObject({ created: 2, error: null });
+  }), 30_000);
+
+  it("reads several named servers, each from its own cursor", () => asRole("service_role", null, async (tx) => {
+    const r = await job.checkOrg(ORG, store(tx), [{ ...cfg, name: "gmail" }, { ...cfg, name: "outlook", labelMap: { inbox: "inbox" } }]);
+    // same fixture mailbox twice: the second server finds every message already filed
+    expect(r).toMatchObject({ created: 2, commented: 1, needs_review: 1, ignored: 1, duplicate: 5, error: null });
+    const { cursor } = await one<{ cursor: string }>(tx, `select cursor from public.email_intake_settings where org_id = $1`, [ORG]);
+    const cursors = JSON.parse(cursor) as Record<string, string>;
+    expect(Object.keys(cursors).sort()).toEqual(["gmail", "outlook"]);
+    expect(Date.parse(cursors.gmail!)).toBeGreaterThan(Date.now() - 60 * 60_000);
+    // one server failing is reported by name and does not stop the other
+    const bad = await job.checkOrg(ORG, store(tx), [{ ...cfg, name: "gmail", listTool: "nope" }, { ...cfg, name: "outlook" }]);
+    expect(bad?.error).toMatch(/^gmail: .*Unknown tool/);
+    expect(bad?.duplicate).toBeGreaterThan(0);
+  }), 30_000);
+
+  it("skips our own sent mail and our own address, ignores auto-replies, holds unauthenticated senders", () => asRole("service_role", null, async (tx) => {
+    const dir = mkdtempSync(join(tmpdir(), "pf-email-"));
+    const file = join(dir, "mail.json");
+    writeFileSync(file, JSON.stringify([
+      { id: "lp-1", minutesAgo: 9, from: "alice@atlas.test", subject: "Printer broken", body: "The printer is broken, please help, error 42.", headers: {} },
+      { id: "lp-2", minutesAgo: 8, from: "sami@atlas.test", subject: "Réponse automatique : absent", body: "Je suis absent, problème urgent ? Appelez le support." },
+      { id: "lp-3", minutesAgo: 7, from: "support@atlas.test", subject: "Re: [TCK-0001] Printer", body: "We fixed the printer error, please help yourself." },
+      { id: "lp-4", minutesAgo: 6, from: "Support <help@atlas.test>", subject: "Re: [TCK-0002] VPN", body: "Please try again, error fixed." },
+    ]));
+    await tx.query(`insert into public.email_outbox (org_id, to_email, subject, body, status, sent_message_id) values ($1, 'alice@atlas.test', 'Re: x', 'Hi', 'sent', 'lp-3')`, [ORG]);
+    const r = await job.checkOrg(ORG, store(tx), { ...cfg, args: [cfg.args[0]!, file], from: "help@atlas.test" });
+    expect(r).toMatchObject({ created: 0, needs_review: 1, ignored: 1, duplicate: 2, error: null }); // lp-3 (sent by us), lp-4 (our address)
+    const rows = (await tx.query<{ message_id: string; status: string; reason: string; auth: string }>(`select message_id, status, reason, auth from public.email_messages where message_id like 'lp-%' order by 1`)).rows;
+    expect(rows).toEqual([
+      { message_id: "lp-1", status: "needs_review", reason: "Sender could not be verified", auth: "unknown" },
+      { message_id: "lp-2", status: "ignored", reason: "Automatic reply, not processed.", auth: "pass" },
+    ]);
   }), 30_000);
 
   it("records a mail server failure instead of crashing", () => asRole("service_role", null, async (tx) => {

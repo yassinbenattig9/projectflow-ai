@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Arrow, Check, Sparkle } from "../../components/icons";
+import { CustomFieldsForm, type CustomFieldsHandle } from "../../features/fields";
 import { SelfService } from "../../features/kb/SelfService";
 import { AiBadge, ErrorNote, Page, PageHeader, Spinner, useToast } from "../../components/ui";
 import { PRIORITY, useCatalog } from "../../lib/data";
@@ -27,6 +28,8 @@ export default function TicketNew() {
   const [triage, setTriage] = useState<Triage | null>(null);
   const [thinking, setThinking] = useState(false);
   const [solved, setSolved] = useState(false);
+  const [fields, setFields] = useState<Record<string, unknown>>({});
+  const fieldsForm = useRef<CustomFieldsHandle>(null);
   const touched = useRef({ title: false, app: false, type: false, priority: false });
   const lastAsked = useRef("");
 
@@ -54,15 +57,16 @@ export default function TicketNew() {
 
   const create = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.from("tickets").insert({
-        org_id: me.orgId, requester_id: me.id, title: title.trim(), description: description.trim(),
-        priority, application_id: appId || null, intervention_type_id: typeId || null,
-      }).select("id, number, assignee_id, status").single();
+      // one transaction: the ticket and its custom field values (required ones are checked there)
+      const { data: id, error } = await supabase.rpc("create_ticket_with_fields", {
+        p_org: me.orgId, p_title: title.trim(), p_description: description.trim(),
+        p_priority: priority, p_application: appId || null, p_type: typeId || null, p_fields: fields,
+      });
       if (error) throw new Error(errorText(error));
-      void api(`/ai/tickets/${data.id}/estimate`).catch(() => {}); // refine the estimate in the background
-      // RETURNING runs before the after-insert trigger assigns it: read the routed row back
-      const { data: routed } = await supabase.from("tickets").select("id, assignee_id").eq("id", data.id).single();
-      return routed ?? data;
+      void api(`/ai/tickets/${id}/estimate`).catch(() => {}); // refine the estimate in the background
+      // read the routed row back: the after-insert trigger may have assigned it
+      const { data: routed } = await supabase.from("tickets").select("id, assignee_id").eq("id", id as string).single();
+      return routed ?? { id: id as string, assignee_id: null };
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["tickets"] });
@@ -71,7 +75,7 @@ export default function TicketNew() {
     },
   });
 
-  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim().length >= 3) create.mutate(); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim().length >= 3 && fieldsForm.current?.validate() !== false) create.mutate(); };
 
   // the form stays mounted while the confirmation shows, so "I still need help" brings back the text and the panel as they were
   const confirmation = solved && (
@@ -93,12 +97,12 @@ export default function TicketNew() {
       <PageHeader eyebrow={t("New request")} title={t("What's getting")} accent={t("in your way?")}>
         {t("Describe it in your own words. ProjectFlow fills in the details and finds the right person.")}
       </PageHeader>
-      <form onSubmit={submit} className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <form onSubmit={submit} noValidate className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="min-w-0">
         <div className="card p-6">
           <label htmlFor="desc" className="label">{t("What's happening?")}</label>
           <textarea id="desc" className="field min-h-[220px] resize-y leading-relaxed" required minLength={10} maxLength={20000}
-            placeholder={t("e.g. Since this morning Sage stops the payroll run at 63% with error SG-4012. We need to close the month tonight.")}
+            placeholder={t("e.g. Since this morning my laptop won't start: the screen stays black after the logo. I have a client meeting at 2 pm.")}
             value={description} onChange={(e) => setDescription(e.target.value)} />
           <div className="mt-2 flex min-h-5 items-center gap-2 text-[12px] text-mute" aria-live="polite">
             {thinking ? <><Spinner size={11} /> {t("Reading your request…")}</>
@@ -142,6 +146,7 @@ export default function TicketNew() {
               </div>
               <p className="mt-2 text-[11.5px] text-dim">{t("Critical means people can't work or a deadline is today.")}</p>
             </fieldset>
+            <CustomFieldsForm ref={fieldsForm} applicationId={appId || null} value={fields} onChange={setFields} />
           </div>
           <div className="mt-auto pt-6">
             <ErrorNote error={create.error} />

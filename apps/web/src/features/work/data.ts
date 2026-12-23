@@ -1,8 +1,9 @@
 /** Work data: types, queries (with realtime refresh) and the task mutations every view shares. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect, useId } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useLive } from "../../lib/data";
+import { mergeRow } from "../../lib/lists";
 import { t } from "../../lib/prefs";
 import { errorText, supabase } from "../../lib/supabase";
 import type { Priority, ProjectStatus, Task, TaskStatus } from "../../lib/types";
@@ -49,17 +50,61 @@ export const TASK_SELECT = "*, task_assignees(user_id), task_labels(label_id), t
 export const TASK_STATUSES: TaskStatus[] = ["todo", "in_progress", "blocked", "done"];
 export const PRIORITIES: Priority[] = ["low", "normal", "high", "critical"];
 
+/**
+ * Keep the cached task list `key` current from realtime task rows. An update is merged into every cached list of the org
+ * that holds the row (no refetch of the whole list); `refetchUnheld`: a row the list doesn't hold yet means a refetch.
+ * Related tables (assignees, labels, checklist) still refetch, filtered by org.
+ */
+function useLiveTasks(orgId: string, key: unknown[], { refetchUnheld, assignees }: { refetchUnheld: boolean; assignees: string }) {
+  const qc = useQueryClient();
+  const id = useId();
+  const keyStr = JSON.stringify(key);
+  useEffect(() => {
+    const own = JSON.parse(keyStr) as unknown[];
+    const all = { queryKey: ["tasks", orgId] };
+    const channel = supabase.channel(`live-task-rows-${id}-${orgId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "tasks", filter: `org_id=eq.${orgId}` }, (p) => {
+        if (p.eventType === "DELETE") return void qc.setQueriesData<WorkTask[]>(all, (old) => old?.filter((x) => x.id !== (p.old as { id: string }).id));
+        if (p.eventType === "UPDATE") {
+          const row = p.new as WorkTask;
+          qc.setQueriesData<WorkTask[]>(all, (old) => (old?.some((x) => x.id === row.id) ? mergeRow(old, row) : old));
+          // shortcut: a requester losing sight of a task gets no event (RLS), so it stays until the next refetch.
+          if (!refetchUnheld || qc.getQueryData<WorkTask[]>(own)?.some((x) => x.id === row.id)) return;
+        }
+        qc.invalidateQueries({ queryKey: own, exact: true });
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [orgId, keyStr, qc, id, refetchUnheld]);
+  useLive("task_labels", [key], `org_id=eq.${orgId}`);
+  useLive("task_checklist_items", [key], `org_id=eq.${orgId}`);
+  useLive("task_assignees", [key], assignees);
+}
+
 /** Every task in the org, with assignees, labels and checklist counts. Shared by the board and every view. */
 export function useTasks(orgId: string) {
   const key = ["tasks", orgId];
-  useLive("tasks", [key], `org_id=eq.${orgId}`);
-  useLive("task_labels", [key], `org_id=eq.${orgId}`);
-  useLive("task_checklist_items", [key], `org_id=eq.${orgId}`);
-  useLive("task_assignees", [key]);
+  useLiveTasks(orgId, key, { refetchUnheld: true, assignees: `org_id=eq.${orgId}` }); // an unheld row just became visible
   return useQuery({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase.from("tasks").select(TASK_SELECT).eq("org_id", orgId).order("rank");
+      if (error) throw error;
+      return data as WorkTask[];
+    },
+  });
+}
+
+/** Tasks assigned to `userId` only (My work), with every assignee still listed. Done ones stay so a reopen is a merge. */
+export function useMyTasks(orgId: string, userId: string) {
+  const key = ["tasks", orgId, "mine", userId];
+  // a task joins this list only by being assigned to me: that arrives as a task_assignees event
+  useLiveTasks(orgId, key, { refetchUnheld: false, assignees: `user_id=eq.${userId}` });
+  return useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tasks").select(`${TASK_SELECT}, mine:task_assignees!inner(user_id)`)
+        .eq("org_id", orgId).eq("mine.user_id", userId).order("rank");
       if (error) throw error;
       return data as WorkTask[];
     },
@@ -145,7 +190,7 @@ export function usePatchTasks(orgId: string) {
     },
     onMutate: async ({ ids, patch }) => {
       await qc.cancelQueries({ queryKey: key });
-      qc.setQueryData<WorkTask[]>(key, (old) => old?.map((x) => (ids.includes(x.id) ? { ...x, ...patch } : x)));
+      qc.setQueriesData<WorkTask[]>({ queryKey: key }, (old) => old?.map((x) => (ids.includes(x.id) ? { ...x, ...patch } : x)));
     },
     onSettled: (_d, _e, { ids }) => {
       qc.invalidateQueries({ queryKey: key });
@@ -163,7 +208,7 @@ export function useMoveTasks(orgId: string) {
       const { error } = await supabase.rpc("set_task_project", { p_tasks: ids, p_project: project });
       if (error) throw new Error(errorText(error));
     },
-    onMutate: ({ ids, project }) => qc.setQueryData<WorkTask[]>(["tasks", orgId], (old) => old?.map((x) => (ids.includes(x.id) ? { ...x, project_id: project } : x))),
+    onMutate: ({ ids, project }) => qc.setQueriesData<WorkTask[]>({ queryKey: ["tasks", orgId] }, (old) => old?.map((x) => (ids.includes(x.id) ? { ...x, project_id: project } : x))),
     onSettled: () => { qc.invalidateQueries({ queryKey: ["tasks", orgId] }); qc.invalidateQueries({ queryKey: ["overview", orgId] }); },
   });
 }

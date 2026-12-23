@@ -167,4 +167,6 @@ export default {
   "only a manager can archive or restore an archived article": "Seul un responsable peut archiver ou restaurer un article archivé",
   "translation source not found": "Article d'origine de la traduction introuvable",
   "this article already exists in that language": "Cet article existe déjà dans cette langue",
+  "The article is already in that language": "L'article est déjà dans cette langue",
+  "Only resolved tickets can become articles": "Seuls les tickets résolus peuvent devenir des articles",
 } satisfies Record<string, string>;

@@ -70,6 +70,7 @@ export default function Login() {
             <ErrorNote error={error} />
             <button className="btn btn-solid mt-2 h-12 w-full" disabled={!!busy}>{busy === "form" ? <Spinner /> : <>{t("Sign in")} <Arrow size={15} /></>}</button>
           </form>
+          <p className="mt-6 text-center text-[14px] text-mute">{t("No workspace yet?")} <Link to="/signup" className="font-medium text-fg underline-offset-4 hover:underline">{t("Create one")}</Link></p>
         </div>
       </section>
       {DEMO_PASSWORD && (

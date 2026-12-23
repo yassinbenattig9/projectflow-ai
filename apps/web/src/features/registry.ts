@@ -4,6 +4,7 @@ import type { ComponentType, ReactNode } from "react";
  * Each feature lives in src/features/<name>/ and exports `feature` from its index.tsx.
  * main.tsx mounts its routes, the sidebar shows its nav items, and lib/fr.ts merges its <name>/fr.ts.
  * So a feature never edits a shared file.
+ * Keep manifests light: pages, panels and widgets go through lazyPage (lib/lazyPage.ts) so their code loads on first use.
  */
 export interface Viewer { isStaff: boolean; isLead: boolean; role: string }
 export interface NavItem {

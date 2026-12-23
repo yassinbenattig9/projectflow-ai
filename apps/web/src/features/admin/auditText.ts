@@ -40,6 +40,8 @@ export const KINDS: Kind[] = [
   { key: "docs", tables: ["project_docs"], label: () => t("Project docs"), noun: () => t("project doc"), subject: title },
   { key: "calendar", tables: ["holidays", "time_categories"], label: () => t("Work calendar"), noun: () => t("calendar entry"),
     subject: (r) => [title(r), day(r.day)].filter(Boolean).join(", ") },
+  { key: "approvals", tables: ["ticket_approvals"], label: () => t("Approvals"), noun: () => t("approval"), subject: (r, _ids, n) => who(n, r.approver_id) },
+  { key: "fields", tables: ["field_defs"], label: () => t("Request fields"), noun: () => t("request field"), subject: (r) => String(r.label ?? "") },
   { key: "automations", tables: ["automation_rules"], label: () => t("Automations"), noun: () => t("automation rule"), subject: title },
 ];
 

@@ -32,7 +32,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (!ready) return <Loading />;
   if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (loadError) return <div className="grid min-h-[60vh] place-items-center px-6 text-center text-mute">{t("We couldn't load your workspace. Check your connection and reload the page.")}</div>;
-  if (!me) return <div className="grid min-h-[60vh] place-items-center px-6 text-center text-mute">{t("Your account isn't part of an organization yet. Ask an admin to invite you.")}</div>;
+  if (!me) return <Navigate to="/start" replace />; // no workspace yet: create one (an invite link joins one instead)
   return <>{children}</>;
 }
 

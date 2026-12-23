@@ -5,6 +5,7 @@ import { runLoop, type ChatMessage } from "../lib/copilot/loop.js";
 import { fromWords, parseCommand } from "../lib/copilot/command.js";
 import { createTools, finalize, INJECTION, systemPrompt, TicketLookup, type Proposal } from "../lib/copilot/tools.js";
 import { body, role, type App } from "../lib/ctx.js";
+import { limit } from "../lib/limits.js";
 
 /**
  * AI copilot chat. One request = one user turn: the tool loop runs server-side with the caller's RLS-bound client,
@@ -21,14 +22,6 @@ const Chat = z.object({
 });
 
 const HISTORY = 12;
-// shortcut: per-process limit on top of the global /ai/* one (a turn can cost 6 model calls); move to shared storage with several instances.
-const turns = new Map<string, number[]>();
-function limit(userId: string) {
-  const now = Date.now();
-  const recent = (turns.get(userId) ?? []).filter((x) => now - x < 60_000);
-  if (recent.length >= 10) throw new HTTPException(429, { message: "The copilot needs a short break. Try again in a minute." });
-  turns.set(userId, [...recent, now]);
-}
 
 /** What the copilot says when the model can't be reached: honest, and pointing to the places to search. */
 export function fallbackAnswer(message: string, lang: "en" | "fr") {
@@ -91,7 +84,7 @@ export default function copilot(app: App) {
     const db = c.get("db"), userId = c.get("userId");
     const r = await role(db, input.orgId, userId);
     if (!r) throw new HTTPException(403, { message: "Not a member of this organization" });
-    limit(userId);
+    await limit("copilot", userId); // on top of the /ai/* quota: a turn can cost 6 model calls
     const started = Date.now();
 
     // the thread: an existing one must be readable (RLS: the caller's own), else start one titled after the question

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Arrow, Plus } from "../../components/icons";
-import { Avatar, Empty, ErrorNote, Page, PageHeader, Spinner } from "../../components/ui";
+import { Avatar, Empty, ErrorNote, Page, PageHeader, QueryError, Spinner } from "../../components/ui";
 import { ago, useLive, usePeople } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
@@ -32,13 +32,14 @@ export default function Projects() {
   const me = useMe();
   const { data: people } = usePeople(me.orgId);
   const { data: overview } = useOverview(me.orgId);
-  useLive("projects", [["projects", me.orgId]]);
-  const { data = [], isPending } = useQuery({
+  useLive("projects", [["projects", me.orgId]], `org_id=eq.${me.orgId}`);
+  // task counts come from project_overview (RLS applies, one row per project), not from embedding every task
+  const { data = [], isPending, isError, error, refetch } = useQuery({
     queryKey: ["projects", me.orgId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*, tasks(status)").eq("org_id", me.orgId).order("created_at", { ascending: false });
+      const { data, error } = await supabase.from("projects").select("*").eq("org_id", me.orgId).order("created_at", { ascending: false });
       if (error) throw error;
-      return data as (Omit<Project, "status"> & { status: WorkProjectStatus; tasks: { status: string }[] })[];
+      return data as (Omit<Project, "status"> & { status: WorkProjectStatus })[];
     },
   });
 
@@ -48,21 +49,23 @@ export default function Projects() {
         actions={<Link to="/app/projects/new" className="btn btn-rose"><Plus size={15} /> {t("New project")}</Link>}>
         {t("Describe an idea, let the AI draft the plan, send it for approval.")}
       </PageHeader>
-      {isPending ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-52" />)}</div>
+      {isError ? <QueryError error={error} onRetry={() => refetch()} />
+        : isPending ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-52" />)}</div>
         : data.length === 0 ? <Empty title={t("No projects yet")} action={<Link to="/app/projects/new" className="btn btn-ghost">{t("Start one")}</Link>}>{t("Your first brief takes about two minutes.")}</Empty>
         : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {data.map((p, i) => {
-              const done = p.tasks.filter((t) => t.status === "done").length;
-              const pct = p.tasks.length ? done / p.tasks.length : 0;
+              const o = overview?.get(p.id);
+              const total = o?.total_tasks ?? 0, done = o?.done_tasks ?? 0;
+              const pct = total ? done / total : 0;
               const owner = people?.get(p.owner_id);
               return (
                 <Link key={p.id} to={`/app/projects/${p.id}`} className="card group flex animate-rise flex-col p-6 transition-colors hover:border-line-strong" style={{ animationDelay: `${i * 0.05}s` }}>
-                  <div className="mb-5 flex items-center gap-2"><ProjectStatusPill status={p.status} />{overview?.get(p.id)?.health && <HealthPill health={overview.get(p.id)!.health} />}<span className="ml-auto text-[11.5px] text-dim">{ago(p.created_at)}</span></div>
+                  <div className="mb-5 flex items-center gap-2"><ProjectStatusPill status={p.status} />{o?.health && <HealthPill health={o.health} />}<span className="ml-auto text-[11.5px] text-dim">{ago(p.created_at)}</span></div>
                   <h2 className="text-[18px] font-medium tracking-[-0.025em]">{p.title}</h2>
                   <p className="mt-1.5 line-clamp-2 text-[13px] text-mute">{p.description}</p>
                   <div className="mt-auto pt-6">
-                    <div className="mb-2 flex justify-between text-[11.5px] text-dim"><span>{p.tasks.length ? t("{done}/{n} tasks", { done, n: p.tasks.length }) : p.estimated_days ? t("≈ {n} days", { n: p.estimated_days }) : t("Not planned yet")}</span><span className="tabular">{Math.round(pct * 100)}%</span></div>
+                    <div className="mb-2 flex justify-between text-[11.5px] text-dim"><span>{total ? t("{done}/{n} tasks", { done, n: total }) : p.estimated_days ? t("≈ {n} days", { n: p.estimated_days }) : t("Not planned yet")}</span><span className="tabular">{Math.round(pct * 100)}%</span></div>
                     <div className="h-1 rounded-full bg-fg/[.06]"><div className="h-full rounded-full bg-ink" style={{ width: `${pct * 100}%` }} /></div>
                     <div className="mt-4 flex items-center gap-2 text-[12px] text-mute"><Avatar name={owner?.full_name} color={owner?.avatar_color} size={20} />{owner?.full_name}<Arrow size={13} className="ml-auto text-dim transition-transform group-hover:translate-x-0.5 group-hover:text-fg" /></div>
                   </div>

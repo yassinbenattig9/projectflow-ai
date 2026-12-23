@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { PRIORITY, STATUS, slaState } from "../lib/data";
 import type { Priority, Ticket, TicketStatus } from "../lib/types";
+import { FR } from "../lib/fr";
 import { t, usePrefs } from "../lib/prefs";
 import { Moon, Sparkle, Sun, X } from "./icons";
 
@@ -171,5 +172,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </ToastCtx.Provider>
+  );
+}
+
+/** A query that failed: says so (instead of looking empty) and offers a retry. The raw error goes to the console. */
+export function QueryError({ error, onRetry, compact }: { error: unknown; onRetry?: () => void; compact?: boolean }) {
+  useEffect(() => { if (error) console.error(error); }, [error]);
+  // a message the app raises on purpose (e.g. a permission rule) is shown; anything technical stays generic
+  const m = (error as { message?: string } | null)?.message?.replace(/^.*?exception:\s*/i, "");
+  const known = m && m in FR ? m : null;
+  return (
+    <div role="alert" className={clsx("grid place-items-center text-center", compact ? "py-6" : "card px-6 py-14")}>
+      <p className="font-medium">{t("We couldn't load this.")}</p>
+      <p className="mt-1 max-w-sm text-sm text-mute">{known ? t(known) : t("Check your connection and try again.")}</p>
+      {onRetry && <button type="button" className="btn btn-ghost mt-4" onClick={onRetry}>{t("Try again")}</button>}
+    </div>
   );
 }

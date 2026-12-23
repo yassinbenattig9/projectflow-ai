@@ -2,11 +2,26 @@ import { Component, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { t } from "../lib/prefs";
 
+const ENDPOINT = import.meta.env.VITE_ERROR_ENDPOINT as string | undefined;
+
+/** POSTs the crash to VITE_ERROR_ENDPOINT when set. No user data: the URL drops query and hash (search terms, ids in filters). */
+export function reportError(error: Error) {
+  if (!ENDPOINT) return;
+  const body = JSON.stringify({
+    message: String(error.message).slice(0, 1000),
+    stack: String(error.stack ?? "").slice(0, 4000),
+    url: location.origin + location.pathname,
+    release: import.meta.env.VITE_RELEASE ?? "dev",
+  });
+  // keepalive: the report still goes out if the user reloads straight away; never let reporting throw
+  fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true, credentials: "omit" }).catch(() => {});
+}
+
 /** Catches render errors so one broken screen never blanks the whole app. Resets when the route changes. */
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { error }; }
-  componentDidCatch(error: Error) { console.error(error); }
+  componentDidCatch(error: Error) { console.error(error); reportError(error); }
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;

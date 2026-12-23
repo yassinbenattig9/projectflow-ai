@@ -200,8 +200,12 @@ export default function Layout() {
   const loc = useLocation();
   const [palette, setPalette] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  // remember who opened the palette before autoFocus moves focus, and give focus back when it closes
-  const openPalette = () => { opener.current = document.activeElement as HTMLElement | null; setPalette(true); };
+  // the mobile drawer is a modal <dialog>: the page behind goes inert (focus stays inside), Escape closes it
+  const drawer = useRef<HTMLDialogElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  // remember who opened the palette before autoFocus moves focus, and give focus back when it closes.
+  // Close the drawer first, or the palette would open inert behind it.
+  const openPalette = () => { drawer.current?.close(); opener.current = document.activeElement as HTMLElement | null; setPalette(true); };
   const wasOpen = useRef(false);
   useEffect(() => {
     if (wasOpen.current && !palette) opener.current?.focus();
@@ -209,6 +213,11 @@ export default function Layout() {
   }, [palette]);
   const [mobileNav, setMobileNav] = useState(false);
   useEffect(() => setMobileNav(false), [loc.pathname]);
+  useEffect(() => {
+    const d = drawer.current;
+    if (mobileNav && !d?.open) d?.showModal();
+    else if (!mobileNav && d?.open) d.close();
+  }, [mobileNav]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (wasOpen.current) setPalette(false); else openPalette(); } };
     addEventListener("keydown", k);
@@ -260,14 +269,19 @@ export default function Layout() {
   return (
     <div className="min-h-[100svh] bg-paper lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-[100svh] border-r border-line bg-paper lg:block">{sidebar}</aside>
-      {mobileNav && (
-        <div className="fixed inset-0 z-[70] bg-navy/40 backdrop-blur-sm lg:hidden" onClick={() => setMobileNav(false)}>
-          <aside className="h-full w-[272px] animate-rise border-r border-line bg-paper" onClick={(e) => e.stopPropagation()}>{sidebar}</aside>
-        </div>
-      )}
+      <dialog ref={drawer} id="mobile-nav" aria-label={t("Main")} onClose={() => { setMobileNav(false); if (document.activeElement === document.body) menuButton.current?.focus(); }}
+        // a click on the backdrop lands on the dialog itself, outside its box
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX > r.right || e.clientY > r.bottom) setMobileNav(false); }}
+        className="fixed inset-y-0 left-0 m-0 h-full max-h-none w-[272px] max-w-none animate-rise border-r border-line bg-paper p-0 text-fg backdrop:bg-navy/40 backdrop:backdrop-blur-sm">
+        {mobileNav && <>
+          {sidebar}
+          <button className="btn btn-quiet btn-sm absolute right-3 top-4 !px-2" onClick={() => setMobileNav(false)} aria-label={t("Close navigation")}><X /></button>
+        </>}
+      </dialog>
       <div className="min-w-0">
         <div className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-paper/90 px-4 backdrop-blur-xl md:px-8">
-          <button className="btn btn-quiet btn-sm !px-2 lg:hidden" onClick={() => setMobileNav(true)} aria-label={t("Open navigation")}><Menu size={18} /></button>
+          <button ref={menuButton} className="btn btn-quiet btn-sm !px-2 lg:hidden" onClick={() => setMobileNav(true)} aria-label={t("Open navigation")}
+            aria-haspopup="dialog" aria-expanded={mobileNav} aria-controls="mobile-nav"><Menu size={18} /></button>
           <span className="hidden min-w-0 truncate text-[12.5px] text-dim sm:inline">{me.orgName}</span>
           <div className="ml-auto flex min-w-0 items-center gap-2">
             {FEATURES.flatMap((f) => f.topbar ?? []).map((W, i) => <W key={i} />)}
@@ -278,7 +292,6 @@ export default function Layout() {
         <main><Outlet /></main>
       </div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
-      {mobileNav && <button className="fixed right-4 top-3 z-[75] lg:hidden" onClick={() => setMobileNav(false)} aria-label={t("Close navigation")}><X /></button>}
     </div>
   );
 }

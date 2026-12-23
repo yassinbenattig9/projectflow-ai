@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Empty, ErrorNote, Page, PageHeader, Spinner, useToast } from "../../components/ui";
+import { Empty, ErrorNote, Page, PageHeader, QueryError, Spinner, useToast } from "../../components/ui";
 import { PRIORITY, usePeople, type Person } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
@@ -91,7 +91,7 @@ export default function Reports() {
 function ReportBody({ report, filters, range, people }: { report: ReportKind; filters: Filters; range: { from: string; to: string }; people?: Map<string, Person> }) {
   const me = useMe();
   const q = useReport(report, me.orgId, filters);
-  if (q.error) return <ErrorNote error={q.error} />;
+  if (q.error) return <QueryError error={q.error} onRetry={() => q.refetch()} />;
   if (q.isPending) return <div className="grid gap-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-40" />)}</div>;
   const d = q.data;
   if (!d) return <Empty title={t("Nothing to show")} />;

@@ -14,12 +14,15 @@ Every `EMAIL_INTAKE_INTERVAL_MIN` minutes (and when a lead clicks **Check now** 
 
 | Case | Result | Notified |
 |---|---|---|
-| Reply in a thread whose email already became a ticket, from its requester or a staff member | Public comment on that ticket (`commented`) | the usual comment notifications |
-| Known member, confident request (≥ 0.7), *Create tickets on their own* on | Ticket filed as that member: routing, SLA and automations apply (`created`) | requester: only "Your email became TCK-0xxx" (no separate received/assigned notices); leads: "Ticket from email: TCK-0xxx" |
-| Unknown sender, low confidence, auto-create off, or a reply from someone who can't post on the ticket | Kept for a lead (`needs_review`) | leads: "Email to review: subject" |
+| Automatic reply (out of office, bounce), even in a known thread | Kept for audit (`ignored`, "Automatic reply, not processed.") | nobody |
+| Reply in a thread whose email already became a ticket, from its requester or a staff member, **verified sender** | Public comment on that ticket (`commented`) | the usual comment notifications |
+| Known member, confident request (≥ 0.7), *Create tickets on their own* on, **verified sender** | Ticket filed as that member: routing, SLA and automations apply (`created`) | requester: only "Your email became TCK-0xxx" (no separate received/assigned notices); leads: "Ticket from email: TCK-0xxx" |
+| Unknown sender, low confidence, auto-create off, a reply from someone who can't post on the ticket, or a member's address that could not be verified ("Sender could not be verified") | Kept for a lead (`needs_review`) | leads: "Email to review: subject" |
 | Not a request | Kept for audit (`ignored`) | nobody |
 
 On *Email intake*, leads see the processed emails with a verdict, the reason and a link to the ticket, and can **Create ticket** (filed as the sender if they are a member, otherwise as the lead) or **Ignore**. An ignored email can still become a ticket later.
+
+Messages our outbox sent, and mail from the server's own sending address (`EMAIL_MCP_<NAME>_FROM`), are never read back (see *Loop safety*).
 
 A failing message doesn't stop the run: it's counted and the error is shown under *Connection* (`last_error`).
 
@@ -41,33 +44,24 @@ Tool mapping (defaults fit Gmail-style servers):
 | `EMAIL_MCP_LIST_ARGS` | `{"query":"label:{label} after:{sinceUnix}","maxResults":"{limit}"}`. Placeholders: `{label}` (the org's mailbox label), `{since}` (ISO date), `{sinceUnix}` (seconds), `{limit}`. A value that is only `"{limit}"` is sent as a number. |
 | `EMAIL_MCP_READ_TOOL` | `read_email` |
 | `EMAIL_MCP_READ_ID_ARG` | `messageId` |
+| `EMAIL_MCP_SEND_TOOL` | `send_email` when the list tool is the default `search_emails` (Gmail-style), otherwise none. `none` turns sending off. |
+| `EMAIL_MCP_SEND_ARGS` | `{"to":["{to}"],"subject":"{subject}","body":"{body}","threadId":"{threadId}","inReplyTo":"{inReplyTo}"}`. Placeholders are filled once (text in the body is never read as a placeholder); optional values left empty are dropped. |
+| `EMAIL_MCP_FROM` | Optional: the address this server sends from. Mail from it is never read as a request. |
 | `EMAIL_INTAKE_INTERVAL_MIN` | `5` |
 | `EMAIL_INTAKE_MAX_PER_RUN` | `20` (max 100) |
 | `EMAIL_INTAKE_MAILBOXES` | empty (any label). Comma-separated labels leads may choose; any other label is refused with an error on the settings page. Set it whenever the mailbox holds mail that is not meant for ProjectFlow, since a lead picks the label. Labels are plain names (letters, digits, `- _ . /`) so they cannot add search syntax to the query. |
 
-Results are normalised to `{id, from, to, subject, text, receivedAt, threadId}` from JSON (`messages`/`emails`/`items`/`value` arrays, Gmail and Microsoft Graph field names) or from "Key: value" header text.
+Results are normalised to `{id, from, to, subject, text, receivedAt, threadId, auth, autoReply, rfcMessageId}` from JSON (`messages`/`emails`/`items`/`value` arrays, Gmail and Microsoft Graph field names) or from "Key: value" header text.
 
 Then, as a manager or admin: *Workspace → Email intake*, turn on **Read the mailbox**, and set the **mailbox label** (a Gmail label, an Outlook folder name). Each label can be read by only one organisation (a database constraint), so two orgs never get each other's mail.
 
 ### Examples (configuration only)
 
-Gmail, with a Gmail MCP server run locally (it keeps its OAuth tokens in its own folder under HOME):
+A single Gmail server, the simplest setup (defaults already match its `search_emails {query, maxResults}` and `read_email {messageId}`):
 
 ```env
 EMAIL_MCP_COMMAND=npx
-EMAIL_MCP_ARGS=-y @gongrzhe/server-gmail-autoauth-mcp
-# defaults already match: search_emails {query, maxResults} and read_email {messageId}
-```
-
-Outlook / Microsoft 365, through an MCP server exposed over HTTP (tool names vary: check its `tools/list`):
-
-```env
-EMAIL_MCP_URL=https://mcp.internal.example/outlook/mcp
-EMAIL_MCP_TOKEN=<token issued by that server>
-EMAIL_MCP_LIST_TOOL=list_messages
-EMAIL_MCP_LIST_ARGS={"folder":"{label}","receivedAfter":"{since}","top":"{limit}"}
-EMAIL_MCP_READ_TOOL=get_message
-EMAIL_MCP_READ_ID_ARG=id
+EMAIL_MCP_ARGS=-y @gongrzhe/server-gmail-autoauth-mcp@1.1.11
 ```
 
 Any IMAP mailbox, through an IMAP MCP bridge:
@@ -81,7 +75,69 @@ EMAIL_MCP_READ_TOOL=fetch
 EMAIL_MCP_READ_ID_ARG=uid
 ```
 
-Give the MCP server read-only mail scopes where the provider allows it: ProjectFlow only lists and reads.
+Give the MCP server the narrowest mail scopes the provider allows: ProjectFlow lists and reads, and sends only when a send tool is configured (see *Replies by email*).
+
+## Gmail and Outlook
+
+Several servers can run side by side. List their names in `EMAIL_MCP_SOURCES`, and give each one the same variables with its name in the prefix (`EMAIL_MCP_GMAIL_COMMAND`, `EMAIL_MCP_OUTLOOK_LIST_TOOL`…). Each server keeps its own read position, and a failure on one is reported by name without stopping the other. The org's mailbox label is read on every server; `EMAIL_MCP_<NAME>_MAILBOXES` overrides `EMAIL_INTAKE_MAILBOXES` for one server, and `EMAIL_MCP_<NAME>_LABEL_MAP` translates a label into that server's own folder name or id.
+
+The ready-made block is in `apps/api/.env.example` (commented out). It uses:
+
+- **Gmail:** `@gongrzhe/server-gmail-autoauth-mcp` 1.1.11. It works, but its repository was archived in March 2026, so it gets no fixes.
+- **Outlook / Microsoft 365:** `@softeria/ms-365-mcp-server` 0.207.2, started read-only with only `list-mail-folders`, `list-mail-folder-messages` and `get-mail-message` enabled. It returns Microsoft Graph JSON, including the conversation id used to match replies to tickets.
+
+Both are pinned to exact versions; raise them deliberately.
+
+### One-time sign-in, on the machine that runs the API
+
+**Gmail**
+1. In [Google Cloud Console](https://console.cloud.google.com/): create a project, enable the **Gmail API**, configure the OAuth consent screen, and create an **OAuth client ID** of type **Desktop app**. Download its JSON.
+2. Save it as `~/.gmail-mcp/gcp-oauth.keys.json`, then sign in (it opens a browser and needs port 3000 free):
+   ```bash
+   npx -y @gongrzhe/server-gmail-autoauth-mcp@1.1.11 auth
+   ```
+   Tokens are stored in `~/.gmail-mcp/credentials.json`.
+3. Publish the consent screen to **In production** (an unverified app is fine for your own account). In **Testing**, Google expires the sign-in after 7 days.
+4. The server asks for Gmail's `gmail.modify` scope (it has no read-only mode); ProjectFlow calls `search_emails`, `read_email` and, for replies, `send_email`. Set `EMAIL_MCP_GMAIL_SEND_TOOL=none` to keep it read-only.
+5. Its `read_email` output carries no authentication headers, so every Gmail sender is *unverified* (see *Sender verification*).
+
+**Outlook / Microsoft 365**
+1. Sign in with a device code (personal accounts need no Azure app registration; add `--org-mode` here and in `EMAIL_MCP_OUTLOOK_ARGS` for a work or school account):
+   ```bash
+   npx -y @softeria/ms-365-mcp-server@0.207.2 --login
+   ```
+   Tokens are stored encrypted under `~/Library/Application Support/ms-365-mcp-server/` (macOS), with the key in the Keychain.
+2. The label `inbox` works as is. For a custom folder, run `pnpm --filter @pf/api email:tools outlook` to confirm the connection, find the folder's id with `list-mail-folders`, and map it: `EMAIL_MCP_OUTLOOK_LABEL_MAP={"support":"<folder id>"}`.
+
+**Then**, in the app as a manager or admin: *Workspace → Email intake*, turn on **Read the mailbox**, and set the label (for example `inbox`, or `support` with a Gmail label of that name and the Outlook mapping above). The page shows "Connected: Gmail, Outlook".
+
+`pnpm --filter @pf/api email:tools <name>` lists any configured server's tools and their arguments, which is the way to set up another provider.
+
+**Where this runs:** both servers start as local processes and keep their sign-in in your home folder, so they work with the API on your machine or a server you control (Docker, a VM). The Vercel deployment can't start local processes; there, use `EMAIL_MCP_<NAME>_URL` with a mail MCP server you host over HTTPS.
+
+## Replies by email
+
+When an agent, manager or admin adds a **public** comment to a ticket that came from email, a database trigger queues it in `email_outbox`: to the original sender, subject `Re: [TCK-0042] <original subject>`, in the same thread (`threadId`, and `In-Reply-To` when the server exposed the Message-ID). Internal notes, the requester's own comments, and replies that themselves arrived by email are never queued.
+
+The API drains the queue every minute (and on `/cron/jobs`) through the server the email came from, using its send tool. A failed send is retried after 2, 4, 8 and 16 minutes, then marked `failed`; a lead can **Send again** from *Email intake → Sent replies*, which shows the last 20. A server with no send tool (Outlook as shipped: it is started read-only) marks the row `skipped` with the reason. Rows are claimed with `FOR UPDATE SKIP LOCKED`, so several API instances never send one twice.
+
+## Loop safety
+
+- The id the server returns for a sent message is stored (`sent_message_id`); intake skips that id, and `email_intake_record` refuses it too.
+- Mail from `EMAIL_MCP_<NAME>_FROM` is skipped.
+- Automatic replies are recorded as `ignored` before any thread matching, so an out-of-office answer to our reply never becomes a comment (and never triggers another reply): `Auto-Submitted` other than `no`, `Precedence: bulk/junk/list`, `X-Autoreply`, `mailer-daemon@`/`postmaster@`, or a subject such as "Automatic reply", "Réponse automatique", "Out of office", "Undeliverable".
+
+## Sender verification (security S-3)
+
+The `From` header can be forged. Each email gets a verdict, `pass`, `fail` or `unknown`, from the headers the MCP server exposes as a header list (`headers`, Graph `internetMessageHeaders`, Gmail API `payload.headers`):
+
+- `Authentication-Results`: DMARC pass for the From domain, or a DKIM (`header.d`) or SPF (`smtp.mailfrom`) pass aligned with it (same domain or a parent of it); DMARC fail or a failed check with no pass is `fail`.
+- Otherwise `Received-SPF` pass with an aligned `envelope-from`.
+- Only the first header counts: the receiving provider puts its own on top, a sender can add others below. "Key: value" lines parsed from plain-text output are never used (a crafted subject could add lines there).
+
+A sender is matched to a member account (ticket filed as them, reply added as staff) only on `pass`, or when a lead turns on **Trust unverified senders** (off by default; the page warns what it allows). Otherwise the email waits in *To review* with "Sender could not be verified" and an *Unverified sender* badge; a lead who files it still files it as the member.
+
+Server support: Gmail's `read_email` (gongrzhe 1.1.11) returns no authentication headers, so Gmail senders are always `unknown`. Microsoft Graph returns `internetMessageHeaders` only when the server asks for them. For a self-hosted IMAP bridge, make sure your MTA adds its own `Authentication-Results` and strips incoming ones. The local fixture server adds a DMARC pass header to each message (unless the message sets its own `headers`), so the demo still files tickets.
 
 ## Local demo
 
@@ -94,8 +150,10 @@ Give the MCP server read-only mail scopes where the provider allows it: ProjectF
 ## Data and permissions
 
 - `email_intake_settings` (one row per org): `enabled`, `auto_create`, `mailbox`, and the job's `cursor`, `last_checked_at`, `last_error`. Leads read and change the three switches; the rest is written by the service role.
-- `email_messages`: one row per processed message with verdict, confidence, reason, status (`needs_review`, `created`, `ignored`, `commented`), ticket link and who decided. Leads read; nobody writes directly. Requesters and agents see nothing.
-- `email_intake_decide(id, create)` is the only function signed-in users can call (leads, their own org). Decisions and settings changes are in the audit log.
+- `email_intake_settings.trust_unverified_senders` (default off), changed by leads like the other switches.
+- `email_messages`: one row per processed message with verdict, confidence, reason, status (`needs_review`, `created`, `ignored`, `commented`), ticket link, who decided, the source server, the sender verdict (`auth`) and the Message-ID. Leads read; nobody writes directly. Requesters and agents see nothing.
+- `email_outbox`: queued, sent, failed and skipped replies. Leads read their org's rows; only the service role writes (`email_outbox_claim` is service-role only).
+- `email_intake_decide(id, create)` and `email_outbox_retry(id)` (failed rows only) are the functions signed-in users can call (leads, their own org). Decisions and settings changes are in the audit log.
 
 ## Known limits
 
@@ -103,4 +161,6 @@ Give the MCP server read-only mail scopes where the provider allows it: ProjectF
 - The timer runs in-process (like the file cleanup): with several API instances, move it to one scheduled job.
 - A message that fails is retried only while the server still lists it after the cursor.
 - Plain-text listings are split on `ID:` lines; servers returning JSON are parsed exactly.
-- No outgoing mail: the sender is not emailed back; requesters see the ticket in the app.
+- Replies are plain text (the comment as written); no HTML templates, notifications or bulk mail by email.
+- Outlook replies need a server started with a send tool and `EMAIL_MCP_OUTLOOK_SEND_TOOL`/`_SEND_ARGS`; as shipped, Outlook rows are `skipped`.
+- A reply is sent to the original sender only, not to others copied on the email.

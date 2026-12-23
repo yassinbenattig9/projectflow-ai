@@ -1,16 +1,17 @@
 /** "My work": tickets (assigned to me as staff, raised by me as a requester) and my tasks, grouped by when they're due. */
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Check, Inbox } from "../../components/icons";
-import { Empty, Page, PageHeader, PriorityTag, StatusPill, useToast } from "../../components/ui";
+import { Empty, Page, PageHeader, PriorityTag, QueryError, Spinner, StatusPill, useToast } from "../../components/ui";
 import { OPEN_STATUSES, ticketRef, useLive } from "../../lib/data";
+import { PAGE, after, flatten, nextCursor, type Cursor } from "../../lib/lists";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Ticket } from "../../lib/types";
-import { useOpenTask, usePatchTasks, useProjectsLite, useTasks, type WorkTask } from "./data";
+import { useMyTasks, useOpenTask, usePatchTasks, useProjectsLite, type WorkTask } from "./data";
 import { BUCKETS, bucketOf, isoDay, progress, todayIso, type Bucket } from "./lib";
 import { TaskDrawerHost } from "./TaskDrawer";
 import { DueTag, TaskStatusTag } from "./ui";
@@ -25,20 +26,28 @@ export default function MyWork() {
   const me = useMe();
   const toast = useToast();
   const openTask = useOpenTask();
-  const { data: tasks, isPending: tasksPending } = useTasks(me.orgId);
+  const myTasks = useMyTasks(me.orgId, me.id);
+  const tasks = myTasks.data;
   const { data: projects = [] } = useProjectsLite(me.orgId);
   const patch = usePatchTasks(me.orgId);
-  const ticketsKey = ["my-tickets", me.id];
-  useLive("tickets", [ticketsKey]);
-  const { data: tickets = [], isPending: ticketsPending } = useQuery({
+  const ticketsKey = ["my-tickets", me.orgId, me.id];
+  useLive("tickets", [ticketsKey], `org_id=eq.${me.orgId}`);
+  // soonest due first; pages load on demand, so a long backlog never stops at an arbitrary row count
+  const ticketList = useInfiniteQuery({
     queryKey: ticketsKey,
-    queryFn: async () => {
-      const q = supabase.from("tickets").select("*").eq("org_id", me.orgId).in("status", OPEN_STATUSES).order("resolution_due", { ascending: true, nullsFirst: false }).limit(200);
-      const { data, error } = await (me.isStaff ? q.eq("assignee_id", me.id) : q.eq("requester_id", me.id));
+    initialPageParam: undefined as Cursor | undefined,
+    queryFn: async ({ pageParam }) => {
+      let q = supabase.from("tickets").select("*").eq("org_id", me.orgId).in("status", OPEN_STATUSES)
+        .order("resolution_due", { ascending: true, nullsFirst: false }).order("id").limit(PAGE);
+      q = me.isStaff ? q.eq("assignee_id", me.id) : q.eq("requester_id", me.id);
+      if (pageParam) q = q.or(after("resolution_due", true, pageParam));
+      const { data, error } = await q;
       if (error) throw error;
       return data as Ticket[];
     },
+    getNextPageParam: (last) => nextCursor(last, (r) => r.resolution_due),
   });
+  const tickets = useMemo(() => flatten(ticketList.data?.pages), [ticketList.data]);
 
   const today = todayIso();
   const groups = useMemo(() => {
@@ -52,7 +61,8 @@ export default function MyWork() {
     return g;
   }, [tasks, tickets, me.id, today]);
   const total = [...groups.values()].reduce((s, l) => s + l.length, 0);
-  const pending = tasksPending || ticketsPending;
+  const pending = myTasks.isPending || ticketList.isPending;
+  const failed = (myTasks.isError && !myTasks.data) || (ticketList.isError && !ticketList.data);
 
   const complete = (x: WorkTask) => patch.mutate({ ids: [x.id], patch: { status: "done" } }, {
     onSuccess: () => toast(t("“{title}” done", { title: x.title })),
@@ -64,7 +74,9 @@ export default function MyWork() {
       <PageHeader eyebrow={t("My work")} title={t("What's on")} accent={t("your plate.")}>
         {me.isStaff ? t("Tickets assigned to you and your tasks, by due date.") : t("Your open requests and the tasks assigned to you, by due date.")}
       </PageHeader>
-      {pending ? (
+      {failed ? (
+        <QueryError error={myTasks.error ?? ticketList.error} onRetry={() => { myTasks.refetch(); ticketList.refetch(); }} />
+      ) : pending ? (
         <div className="space-y-6">{[0, 1].map((i) => <div key={i} className="space-y-2"><div className="skeleton h-5 w-32" /><div className="skeleton h-14" /><div className="skeleton h-14" /></div>)}</div>
       ) : total === 0 ? (
         <Empty title={t("Nothing on your plate")} action={<Link to="/app/board" className="btn btn-ghost">{t("Open the board")}</Link>}>{t("New tasks and tickets assigned to you will show up here.")}</Empty>
@@ -111,6 +123,14 @@ export default function MyWork() {
               </section>
             );
           })}
+          {ticketList.hasNextPage && (
+            <div className="flex items-center justify-center gap-3 text-[13px]">
+              {ticketList.isFetchNextPageError && <span role="alert" className="text-bad">{t("We couldn't load this.")}</span>}
+              <button type="button" className="btn btn-ghost" onClick={() => ticketList.fetchNextPage()} disabled={ticketList.isFetchingNextPage}>
+                {ticketList.isFetchingNextPage ? <Spinner /> : ticketList.isFetchNextPageError ? t("Try again") : t("Load more")}
+              </button>
+            </div>
+          )}
         </div>
       )}
       <TaskDrawerHost />

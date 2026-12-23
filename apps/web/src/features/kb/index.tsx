@@ -1,14 +1,14 @@
-import { lazy } from "react";
 import { t } from "../../lib/prefs";
 import type { Feature } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 import { searchKb } from "./data";
 import { Book } from "./parts";
 
-const Home = lazy(() => import("./Home"));
-const Category = lazy(() => import("./Category"));
-const Article = lazy(() => import("./Article"));
-const Editor = lazy(() => import("./Editor"));
-const History = lazy(() => import("./History"));
+const Home = lazyPage(() => import("./Home"));
+const Category = lazyPage(() => import("./Category"));
+const Article = lazyPage(() => import("./Article"));
+const Editor = lazyPage(() => import("./Editor"));
+const History = lazyPage(() => import("./History"));
 
 export const feature: Feature = {
   routes: [

@@ -1,12 +1,12 @@
-import { lazy } from "react";
 import { t } from "../../lib/prefs";
 import { supabase } from "../../lib/supabase";
 import type { Feature } from "../registry";
+import { lazyPage } from "../../lib/lazyPage";
 import { ListIcon, PortfolioIcon, TargetIcon } from "./icons";
 
-const MyWork = lazy(() => import("./MyWork"));
-const WorkViews = lazy(() => import("./WorkViews"));
-const Portfolio = lazy(() => import("./Portfolio"));
+const MyWork = lazyPage(() => import("./MyWork"));
+const WorkViews = lazyPage(() => import("./WorkViews"));
+const Portfolio = lazyPage(() => import("./Portfolio"));
 
 export const feature: Feature = {
   routes: [

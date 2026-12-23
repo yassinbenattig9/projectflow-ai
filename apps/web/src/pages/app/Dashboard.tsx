@@ -2,13 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Link } from "react-router-dom";
 import { Arrow, Plus, Sparkle } from "../../components/icons";
-import { Avatar, PageHeader, PriorityTag, SlaBar, Split, StatusPill } from "../../components/ui";
+import { Avatar, PageHeader, PriorityTag, QueryError, SlaBar, Split, StatusPill } from "../../components/ui";
 import { OPEN_STATUSES, ago, duration, ticketRef, useLive, usePeople, type Person } from "../../lib/data";
 import { locale, t, usePrefs } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Project, Ticket } from "../../lib/types";
 import type { ReactNode } from "react";
+import { FirstRunChecklist } from "../../features/onboarding/Checklist";
 
 interface Stats {
   open: number; queued: number; resolved_7d: number; breached: number; sla_rate: number | null; avg_resolution_min: number | null;
@@ -120,8 +121,8 @@ interface Need { key: string; ref: string; title: string; tag: ReactNode; to: st
 export default function Dashboard() {
   const me = useMe();
   const { data: people } = usePeople(me.orgId);
-  useLive("tickets", [["my-open", me.id], ["needs", me.id]]); // org-wide stats are heavy: poll them instead of refetching on every ticket event
-  const { data: s, isPending } = useQuery({
+  useLive("tickets", [["my-open", me.orgId, me.id], ["needs", me.orgId, me.id]], `org_id=eq.${me.orgId}`); // org-wide stats are heavy: poll them instead of refetching on every ticket event
+  const { data: s, isPending, isError: statsFailed, error: statsError, refetch: refetchStats } = useQuery({
     queryKey: ["stats", me.orgId],
     refetchInterval: 30_000,
     queryFn: async () => {
@@ -130,11 +131,11 @@ export default function Dashboard() {
       return data as Stats;
     },
   });
-  const { data: mine = [] } = useQuery({
-    queryKey: ["my-open", me.id],
+  const { data: mine = [], isError: mineFailed, error: mineError, refetch: refetchMine } = useQuery({
+    queryKey: ["my-open", me.orgId, me.id],
     enabled: !me.isStaff, // staff see their own work in "Needs you"
     queryFn: async () => {
-      const q = supabase.from("tickets").select("*").in("status", OPEN_STATUSES).order("created_at", { ascending: false }).limit(6);
+      const q = supabase.from("tickets").select("*").eq("org_id", me.orgId).in("status", OPEN_STATUSES).order("created_at", { ascending: false }).limit(6);
       const { data, error } = await (me.isStaff ? q.eq("assignee_id", me.id) : q.eq("requester_id", me.id));
       if (error) throw error;
       return data as Ticket[];
@@ -142,16 +143,16 @@ export default function Dashboard() {
   });
 
   // what is waiting on this person: their own tickets, plus reviews and the unowned queue for leads
-  const { data: needs = [] } = useQuery({
-    queryKey: ["needs", me.id],
+  const { data: needs = [], isError: needsFailed, error: needsError, refetch: refetchNeeds } = useQuery({
+    queryKey: ["needs", me.orgId, me.id],
     queryFn: async (): Promise<Need[]> => {
       if (!me.isStaff) {
-        const { data, error } = await supabase.from("tickets").select("*").eq("requester_id", me.id).in("status", ["pending_user", "resolved"]).order("updated_at", { ascending: false }).limit(8);
+        const { data, error } = await supabase.from("tickets").select("*").eq("org_id", me.orgId).eq("requester_id", me.id).in("status", ["pending_user", "resolved"]).order("updated_at", { ascending: false }).limit(8);
         if (error) throw error;
         return (data as Ticket[]).map((x) => ({ key: x.id, ref: ticketRef(x.number), title: x.title, to: `/app/tickets/${x.id}`, tag: <StatusPill status={x.status} /> }));
       }
       const [own, queued, reviews] = await Promise.all([
-        supabase.from("tickets").select("*").eq("assignee_id", me.id).in("status", ["assigned", "in_progress"]).order("resolution_due").limit(8),
+        supabase.from("tickets").select("*").eq("org_id", me.orgId).eq("assignee_id", me.id).in("status", ["assigned", "in_progress"]).order("resolution_due").limit(8),
         me.isLead ? supabase.from("tickets").select("*").eq("org_id", me.orgId).eq("status", "queued").order("created_at").limit(5) : Promise.resolve({ data: [], error: null }),
         me.isLead ? supabase.from("projects").select("id, title").eq("org_id", me.orgId).eq("status", "in_review").limit(5) : Promise.resolve({ data: [], error: null }),
       ]);
@@ -163,7 +164,7 @@ export default function Dashboard() {
       ];
     },
   });
-  useLive("projects", [["needs", me.id]]);
+  useLive("projects", [["needs", me.orgId, me.id]], `org_id=eq.${me.orgId}`);
 
   const first = me.full_name.split(" ")[0];
   const hour = new Date().getHours();
@@ -180,9 +181,10 @@ export default function Dashboard() {
         title={<>{greet}, {first}. {n ? <><em className="serif-em text-rose-ink">{t(n > 1 ? "{n} things" : "{n} thing", { n })}</em> {t(n > 1 ? "need you." : "needs you.")}</> : <>{t("Nothing")} <em className="serif-em text-rose-ink">{t("needs you.")}</em></>}</>}
         actions={<Link to="/app/tickets/new" className="btn btn-rose"><Plus size={15} /> {t("New request")}</Link>} />
 
+      <FirstRunChecklist />
       <section className="card mb-3 p-5" aria-label={t("Needs you")}>
         <h2 className="mb-1 text-[16px] font-medium">{t("Needs you")}</h2>
-        {n === 0 ? <p className="py-4 text-[14px] text-mute">{me.isStaff ? t("Nothing assigned to you right now.") : t("Nothing is waiting on you.")}</p> : (
+        {needsFailed ? <QueryError error={needsError} onRetry={() => refetchNeeds()} compact /> : n === 0 ? <p className="py-4 text-[14px] text-mute">{me.isStaff ? t("Nothing assigned to you right now.") : t("Nothing is waiting on you.")}</p> : (
           <ul>
             {needs.map((x) => (
               <li key={x.key}>
@@ -197,7 +199,8 @@ export default function Dashboard() {
       </section>
 
       <div className="grid grid-cols-2 gap-3 2xl:grid-cols-4">
-        {isPending || !s ? Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-[124px]" />) : <>
+        {statsFailed ? <div className="col-span-full"><QueryError error={statsError} onRetry={() => refetchStats()} /></div>
+          : isPending || !s ? Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-[124px]" />) : <>
           <Kpi delay={0} label={me.isStaff ? t("Open tickets") : t("My open requests")} value={String(s.open)} hint={t("{n} waiting in queue", { n: s.queued })} />
           <Kpi delay={0.05} label={t("SLA met · 30 days")} value={s.sla_rate == null ? "—" : `${s.sla_rate}%`} alert={s.sla_rate != null && s.sla_rate < 85} hint={t("{n} currently breached", { n: s.breached })} />
           <Kpi delay={0.1} label={t("Avg. resolution")} value={duration(s.avg_resolution_min)} hint={t("{n} resolved this week", { n: s.resolved_7d })} />
@@ -252,7 +255,7 @@ export default function Dashboard() {
             <h2 className="text-[16px] font-medium">{me.isStaff ? t("Assigned to me") : t("My open requests")}</h2>
             <Link to="/app/tickets" className="flex items-center gap-1 text-[12.5px] text-mute hover:text-fg">{t("All")} <Arrow size={13} /></Link>
           </div>
-          {mine.length === 0 ? <p className="py-8 text-center text-sm text-mute">{me.isStaff ? t("Nothing assigned right now. Enjoy the calm.") : t("No open requests.")}</p> : (
+          {mineFailed ? <QueryError error={mineError} onRetry={() => refetchMine()} compact /> : mine.length === 0 ? <p className="py-8 text-center text-sm text-mute">{me.isStaff ? t("Nothing assigned right now. Enjoy the calm.") : t("No open requests.")}</p> : (
             <ul className="-mx-2">
               {mine.map((x) => (
                 <li key={x.id}>
