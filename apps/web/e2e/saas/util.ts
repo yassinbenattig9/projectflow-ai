@@ -13,10 +13,10 @@ const envFile = (path: string) => Object.fromEntries(
     const m = l.match(/^([A-Z_]+)=(.*)$/);
     return m ? [[m[1]!, m[2]!.replace(/^["']|["']$/g, "")] as const] : [];
   }));
-const web = envFile(".env.localstack"), api = envFile("../api/.env.localstack");
+const api = envFile("../api/.env.localstack");
 export const API = process.env.E2E_API_URL ?? "http://localhost:8788";
 export const WEB = process.env.E2E_BASE_URL ?? "http://localhost:5174";
-const SUPABASE = web.VITE_SUPABASE_URL!;
+const SUPABASE = api.SUPABASE_URL!;
 for (const u of [SUPABASE, api.SUPABASE_URL!, API, WEB]) {
   if (!["127.0.0.1", "localhost"].includes(new URL(u).hostname)) throw new Error(`refusing to run against ${new URL(u).hostname}`);
 }
@@ -37,7 +37,7 @@ export interface User { id: string; email: string; password: string; name: strin
 export async function newUser(name: string): Promise<User> {
   const email = `e2e-${runId()}@example.test`, password = `pw-${runId()}-${runId()}`;
   const { user } = await ok(service.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: name } }));
-  const db = createClient(SUPABASE, web.VITE_SUPABASE_ANON_KEY!, opts);
+  const db = createClient(SUPABASE, api.SUPABASE_ANON_KEY!, opts);
   const { session } = await ok(db.auth.signInWithPassword({ email, password }));
   return { id: user!.id, email, password, name, db, session };
 }
