@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { useId, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Avatar, ErrorNote, Spinner, useToast } from "../../components/ui";
-import { ticketRef, usePeople } from "../../lib/data";
+import { allRows, ticketRef, usePeople } from "../../lib/data";
 import { locale, t, usePrefs } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
@@ -35,11 +35,8 @@ export function CapacityTab() {
   const report = useQuery({
     queryKey: ["time", "capacity", me.orgId, from, to],
     enabled: !bad,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("capacity_report", { p_org: me.orgId, p_from: from, p_to: to });
-      if (error) throw error;
-      return data as CapRow[];
-    },
+    queryFn: () => allRows<CapRow>((a, b) => supabase.rpc("capacity_report", { p_org: me.orgId, p_from: from, p_to: to })
+      .order("user_id").order("week_start").range(a, b)),
   });
 
   const weeks = [...new Set((report.data ?? []).map((r) => r.week_start))].sort();
@@ -55,19 +52,12 @@ export function CapacityTab() {
 
   const exportCsv = useMutation({
     mutationFn: async () => {
-      const all: Entry[] = [];
-      for (let page = 0; ; page++) { // PostgREST caps a response at 1000 rows
-        const { data, error } = await supabase.from("time_entries").select(ENTRY_COLS).eq("org_id", me.orgId)
-          .gte("work_date", from).lte("work_date", to).not("ended_at", "is", null)
-          .order("work_date").order("started_at").range(page * 1000, page * 1000 + 999);
-        if (error) throw error;
-        all.push(...(data as Entry[]));
-        if (data.length < 1000) break;
-      }
-      const weeks = await supabase.from("timesheet_weeks").select("user_id, week_start, status").eq("org_id", me.orgId)
-        .gte("week_start", weekOf(from)).lte("week_start", to);
-      if (weeks.error) throw weeks.error;
-      const status = new Map((weeks.data as Pick<Week, "user_id" | "week_start" | "status">[]).map((w) => [`${w.user_id}|${w.week_start}`, w.status]));
+      const all = await allRows<Entry>((a, b) => supabase.from("time_entries").select(ENTRY_COLS).eq("org_id", me.orgId)
+        .gte("work_date", from).lte("work_date", to).not("ended_at", "is", null)
+        .order("work_date").order("started_at").order("id").range(a, b));
+      const weeks = await allRows<Pick<Week, "user_id" | "week_start" | "status">>((a, b) => supabase.from("timesheet_weeks").select("user_id, week_start, status")
+        .eq("org_id", me.orgId).gte("week_start", weekOf(from)).lte("week_start", to).order("id").range(a, b));
+      const status = new Map(weeks.map((w) => [`${w.user_id}|${w.week_start}`, w.status]));
       const csv = toCsv([
         ["date", "week_start", "week_status", "person", "item_type", "reference", "title", "project", "category", "minutes", "hours", "billable", "auto_stopped", "note", "started_at", "ended_at", "link"],
         ...all.map((e) => [e.work_date, weekOf(e.work_date), status.get(`${e.user_id}|${weekOf(e.work_date)}`) ?? "draft",

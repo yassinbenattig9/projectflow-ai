@@ -83,8 +83,8 @@ export default function Article() {
           </nav>
 
           <header className="max-w-[68ch]">
-            {(a.status !== "published" || a.audience === "staff") && (
-              <div className="mb-3 flex flex-wrap gap-2"><KbStatusPill status={a.status} /><AudienceTag audience={a.audience} /></div>
+            {(a.status !== "published" || a.audience === "staff" || (me.isStaff && a.is_public)) && (
+              <div className="mb-3 flex flex-wrap gap-2"><KbStatusPill status={a.status} /><AudienceTag audience={a.audience} isPublic={me.isStaff && a.is_public} /></div>
             )}
             <h1 className="text-[clamp(26px,3.2vw,36px)] font-medium leading-[1.12] tracking-[-0.035em]">{a.title}</h1>
             {a.summary && <p className="mt-3 text-[17px] leading-relaxed text-mute">{a.summary}</p>}

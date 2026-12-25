@@ -1,0 +1,6 @@
+Issue key,Issue id,Issue Type,Summary,Status,Priority,Assignee,Assignee Id,Reporter,Reporter Id,Created,Updated,Resolved,Due date,Project name,Labels,Labels,Sprint,Sprint,Description,Comment,Comment,Attachment,Original estimate,Custom field (Story Points)
+OPS-1,10001,Bug,Login fails on Safari,In Progress,Highest,Karim Benali,712020:aaaa,Dana Lee,712020:bbbb,15/Mar/24 10:00 AM,20/Mar/24 4:30 PM,,30/Mar/24,Operations,safari,auth,Sprint 4,Sprint 5,"Steps:
+1. Open Safari
+2. Sign in; it ""hangs""",16/Mar/24 9:15 AM;712020:aaaa;Reproduced on 17.3,"17/Mar/24 2:00 PM;712020:cccc;Still broken; see HAR
+second line",18/Mar/24 8:00 AM;712020:bbbb;trace.har;https://acme.atlassian.net/secure/attachment/1/trace.har,7200,5
+OPS-2,10002,Task,Rotate certificates,Done,Low,,,Dana Lee,712020:bbbb,1/Feb/24 9:00 AM,13/Feb/24 9:00 AM,13/Feb/24 9:00 AM,,Operations,,,,,,,,,,

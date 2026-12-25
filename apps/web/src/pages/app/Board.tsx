@@ -1,218 +1,204 @@
 import {
-  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useDroppable, useSensor, useSensors,
+  DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCorners, useDroppable, useSensor, useSensors,
   type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useMemo, useState, type FormEvent } from "react";
-import { Plus } from "../../components/icons";
-import { Empty, Page, PageHeader, PriorityTag, QueryError, useToast } from "../../components/ui";
+import { useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
+import { ArrowUpRight, Plus } from "../../components/icons";
+import { Menu, Page, PageHeader, PriorityTag, QueryError, Segmented } from "../../components/ui";
 import { COLUMNS, PRIORITY, usePeople, type Person } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
-import { errorText, supabase } from "../../lib/supabase";
 import type { TaskStatus } from "../../lib/types";
-import { useDeps, useLabels, useOpenTask, useTasks, type Label, type WorkTask } from "../../features/work/data";
-import { FilterBar, ViewSwitch, useFilters } from "../../features/work/Filters";
-import { CheckSquare } from "../../features/work/icons";
-import { applyFilters, blockedIds, progress, rankBetween, todayIso } from "../../features/work/lib";
-import { BlockedTag } from "../../features/work/ListView";
+import { useAddTask, useLabels, useOpenTask, useTaskEdit, useTaskPage, type Label, type PageTask } from "../../features/work/data";
+import { DisplayMenu, FilterBar, ViewSwitch, useTaskFilters } from "../../features/work/Filters";
+import { patchPage, rankBetween, todayIso } from "../../features/work/lib";
+import { ViewsMenu, useDefaultView } from "../../features/work/SavedViews";
+import { NoTasks, usePhone } from "../../features/work/states";
 import { TaskDrawerHost } from "../../features/work/TaskDrawer";
-import { Assignees, DueTag, LabelChip } from "../../features/work/ui";
+import { Assignees, DueTag, LabelChip, TaskMarks } from "../../features/work/ui";
 
 export { rankBetween };
 
-type Board = Record<TaskStatus, WorkTask[]>;
+type Board = Record<TaskStatus, { tasks: PageTask[]; count: number }>;
 
-function group(tasks: WorkTask[]): Board {
-  const b: Board = { todo: [], in_progress: [], blocked: [], done: [] };
-  for (const t of tasks) b[t.status].push(t);
-  // rank is the only order, so what you see is exactly what a drop computes against
-  for (const k of Object.keys(b) as TaskStatus[]) b[k].sort((x, y) => x.rank - y.rank);
-  return b;
-}
+const STEP = 50; // cards a column shows at first, and adds each time
+/** Rank of a card dropped on a column itself, or added to it: after the last card on screen, before the ones not shown yet. */
+export const tailRank = (col: { rank: number }[], shown: number) => {
+  const i = Math.min(shown, col.length);
+  return rankBetween(col[i - 1]?.rank, col[i]?.rank);
+};
 
-function Card({ task, people, labels, overlay, blocked }: { task: WorkTask; people?: Map<string, Person>; labels?: Map<string, Label>; overlay?: boolean; blocked?: boolean }) {
-  const today = todayIso();
-  const overdue = !!task.due_date && task.status !== "done" && task.due_date < today;
-  const check = progress(task.task_checklist_items);
+function Card({ task, people, labels, overlay }: { task: PageTask; people?: Map<string, Person>; labels?: Map<string, Label>; overlay?: boolean }) {
+  const overdue = !!task.due_date && task.status !== "done" && task.due_date < todayIso();
   const tags = (task.task_labels ?? []).map((l) => labels?.get(l.label_id)).filter((l): l is Label => !!l);
   return (
-    <div className={clsx("card !rounded-xl p-3.5 transition-shadow hover:border-line-strong", overlay && "rotate-[1.5deg] shadow-[0_20px_50px_-20px_rgb(14_26_43/.5)]",
-      task.priority === "critical" && task.status !== "done" && "shadow-[inset_3px_0_0_#ff4f6d]")}>
-      {tags.length > 0 && <div className="mb-2 flex flex-wrap gap-1">{tags.slice(0, 3).map((l) => <LabelChip key={l.id} label={l} />)}{tags.length > 3 && <span className="text-[11px] text-dim">+{tags.length - 3}</span>}</div>}
-      <p className="text-[14.5px] leading-snug">{task.title}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]">
+    <div className={clsx("card p-3 transition-colors hover:border-line-strong", overlay && "shadow-dialog",
+      task.priority === "critical" && task.status !== "done" && "shadow-[inset_3px_0_0_var(--color-dot-blocked)]")}>
+      {tags.length > 0 && <div className="mb-1.5 flex flex-wrap gap-1 pr-8">{tags.slice(0, 3).map((l) => <LabelChip key={l.id} label={l} />)}{tags.length > 3 && <span className="text-micro text-mute">+{tags.length - 3}</span>}</div>}
+      {task.parent && <p className="truncate pr-8 text-small text-mute">{task.parent} ›</p>}
+      <p className="break-words pr-8 text-[14px] leading-snug">{task.title}</p>
+      <div className="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-small">
         <PriorityTag priority={task.priority} />
-        {blocked && <BlockedTag />}
+        <TaskMarks task={task} />
         <DueTag due={task.due_date} overdue={overdue} />
-        {check.total > 0 && (
-          <span className={clsx("flex items-center gap-1 tabular", check.done === check.total ? "text-ok" : "text-mute")} title={t("Checklist")}>
-            <CheckSquare size={12} /> {check.done}/{check.total}
-          </span>
-        )}
-        {task.estimate_hours != null && <span className="text-mute tabular">{task.estimate_hours}h</span>}
+        {task.estimate_points != null && <span className="text-mute tabular">{t("{n} pts", { n: task.estimate_points })}</span>}
         <span className="ml-auto"><Assignees ids={task.task_assignees?.map((a) => a.user_id) ?? []} people={people} /></span>
       </div>
     </div>
   );
 }
 
-function SortableCard({ task, people, labels, locked, blocked, onOpen }: { task: WorkTask; people?: Map<string, Person>; labels?: Map<string, Label>; locked: boolean; blocked: boolean; onOpen: () => void }) {
+function SortableCard({ task, people, labels, locked, onOpen, onMove }: { task: PageTask; people?: Map<string, Person>; labels?: Map<string, Label>; locked: boolean; onOpen: () => void; onMove: (to: TaskStatus) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, data: { status: task.status }, disabled: locked });
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
-      onClick={onOpen} onKeyDown={(e) => { listeners?.onKeyDown?.(e); if (e.key === "Enter" && !e.defaultPrevented) onOpen(); }}
-      className={clsx(locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing", "touch-none list-none rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-rose focus-visible:ring-offset-2", isDragging && "opacity-30")}
-      aria-roledescription={locked ? undefined : t("Draggable task")} aria-label={t("{title}, {p} priority", { title: task.title, p: PRIORITY[task.priority].label }) + (blocked ? `, ${t("Blocked")}` : "")}
-      aria-describedby={locked ? undefined : "board-help"}>
-      <Card task={task} people={people} labels={labels} blocked={blocked} />
+    // a swipe scrolls: only a long press (TouchSensor) picks the card up, so the browser keeps its own touch handling
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={clsx("relative list-none", isDragging && "opacity-30")}>
+      <div {...attributes} {...listeners} onClick={onOpen} onKeyDown={(e) => { listeners?.onKeyDown?.(e); if (e.key === "Enter" && !e.defaultPrevented) onOpen(); }}
+        className={clsx(locked ? "cursor-pointer" : "cursor-grab active:cursor-grabbing", "touch-manipulation select-none rounded-xl outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-paper")}
+        aria-roledescription={locked ? undefined : t("Draggable task")} aria-label={t("{title}, {p} priority", { title: task.title, p: PRIORITY[task.priority].label }) + (task.blocked ? `, ${t("Blocked")}` : "")}
+        aria-describedby={locked ? undefined : "board-help"}>
+        <Card task={task} people={people} labels={labels} />
+      </div>
+      {!locked && (
+        <div className="absolute right-1 top-1">
+          <Menu label={t("Move “{title}” to…", { title: task.title })} align="end" className="btn btn-quiet btn-icon btn-sm" button={<ArrowUpRight size={14} />}
+            items={COLUMNS.filter((c) => c.id !== task.status).map((c) => ({ id: c.id, label: t("Move to {x}", { x: c.label }), icon: <span className="size-2 rounded-full" style={{ background: c.tone }} /> }))}
+            onSelect={(s) => onMove(s as TaskStatus)} />
+        </div>
+      )}
     </li>
   );
 }
 
-function Column({ id, label, tone, tasks, people, labels, blocked, canAdd, onAdd, canMove, onOpen }: {
-  id: TaskStatus; label: string; tone: string; tasks: WorkTask[]; people?: Map<string, Person>; labels?: Map<string, Label>; blocked: Set<string>; canAdd: boolean;
-  onAdd: (title: string, status: TaskStatus) => void; canMove: (t: WorkTask) => boolean; onOpen: (id: string) => void;
+function Column({ id, label, tone, tasks: all, count, shown, onMore, people, labels, canAdd, onAdd, canMove, onOpen, onMove }: {
+  id: TaskStatus; label: string; tone: string; tasks: PageTask[]; count: number; shown: number; onMore: () => void; people?: Map<string, Person>; labels?: Map<string, Label>; canAdd: boolean;
+  onAdd: (title: string, status: TaskStatus) => void; canMove: (t: PageTask) => boolean; onOpen: (id: string) => void; onMove: (task: PageTask, to: TaskStatus) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id, data: { status: id } });
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim()) { onAdd(title.trim(), id); setTitle(""); } };
+  const tasks = all.slice(0, shown), hidden = count - tasks.length;
+  const more = (e: MouseEvent<HTMLElement>) => {
+    const list = e.currentTarget.previousElementSibling!;
+    flushSync(onMore);
+    (list.lastElementChild?.firstElementChild as HTMLElement | undefined)?.focus({ preventScroll: true }); // the new cards come after this one
+  };
   return (
-    <section aria-label={label} className={clsx("flex min-h-[420px] flex-col rounded-2xl border border-transparent p-2.5 transition-colors", id === "done" ? "navy" : "bg-fg/[.03]", isOver && "!border-line-strong")}>
-      <header className="mb-3 flex items-center gap-2 px-1.5 pt-1 text-[14px]">
+    <section aria-label={label} className={clsx("flex min-h-[320px] min-w-0 flex-col rounded-xl border border-transparent bg-fg/[.03] p-2 transition-colors", isOver && "!border-line-strong")}>
+      <header className="mb-2 flex min-h-8 items-center gap-2 px-1.5 text-body">
         <span className="size-2 rounded-full" style={{ background: tone }} />
-        <span className="font-medium">{label}</span>
-        <span className="tabular text-mute">{tasks.length}</span>
-        {canAdd && <button className="ml-auto rounded-md p-1 text-mute hover:bg-fg/10 hover:text-fg" onClick={() => setAdding(true)} aria-label={t("Add task to {x}", { x: label })}><Plus size={14} /></button>}
+        <h2 className="font-medium">{label}</h2>
+        <span className="tabular text-mute">{count}</span>
+        {canAdd && <button className="btn btn-quiet btn-icon btn-sm ml-auto" onClick={() => setAdding(true)} aria-label={t("Add task to {x}", { x: label })}><Plus size={14} /></button>}
       </header>
-      <SortableContext id={id} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-        <ul ref={setNodeRef} className="flex flex-1 flex-col gap-2">
-          {tasks.map((t) => <SortableCard key={t.id} task={t} people={people} labels={labels} locked={!canMove(t)} blocked={blocked.has(t.id)} onOpen={() => onOpen(t.id)} />)}
-          {tasks.length === 0 && !adding && <li className="grid flex-1 place-items-center rounded-xl border border-dashed border-line-strong text-[13px] text-mute">{t("Drop tasks here")}</li>}
-        </ul>
-      </SortableContext>
       {adding && (
-        <form onSubmit={submit} className="mt-2">
-          <input autoFocus className="field text-[13px]" aria-label={t("New task title")} placeholder={t("Task title, then Enter")} value={title} maxLength={200}
+        <form onSubmit={submit} className="mb-2">
+          <input autoFocus className="field" aria-label={t("New task title")} placeholder={t("Task title, then Enter")} value={title} maxLength={200}
             onChange={(e) => setTitle(e.target.value)} onBlur={() => !title && setAdding(false)} onKeyDown={(e) => e.key === "Escape" && setAdding(false)} />
         </form>
       )}
+      <SortableContext id={id} items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+        <ul ref={setNodeRef} className="flex flex-1 flex-col gap-2">
+          {tasks.map((t) => <SortableCard key={t.id} task={t} people={people} labels={labels} locked={!canMove(t)} onOpen={() => onOpen(t.id)} onMove={(to) => onMove(t, to)} />)}
+          {tasks.length === 0 && !adding && <li className="grid min-h-20 flex-1 place-items-center rounded-xl border border-dashed border-line-strong text-body text-mute">{t("No tasks here.")}</li>}
+        </ul>
+      </SortableContext>
+      {hidden > 0 && <button type="button" className="btn btn-quiet btn-sm mt-2 w-full" onClick={more}>{t("Show {n} more of {total}", { n: Math.min(STEP, hidden), total: hidden })}<span className="sr-only">{label}</span></button>}
     </section>
   );
 }
 
-/** Kanban over the given (already filtered) tasks. New tasks go to `projectId` when set. */
-export function TaskBoard({ tasks, projectId, loading }: { tasks: WorkTask[]; projectId?: string; loading?: boolean }) {
+/** Kanban over the filtered tasks. New tasks go to `projectId` when set. The server sends each column's count and its first cards. */
+export function TaskBoard({ projectId }: { projectId?: string }) {
   const me = useMe();
-  const qc = useQueryClient();
-  const toast = useToast();
   const openTask = useOpenTask();
+  const phone = usePhone();
   const { data: people } = usePeople(me.orgId);
   const { data: labelList } = useLabels(me.orgId);
   const labels = useMemo(() => new Map((labelList ?? []).map((l) => [l.id, l])), [labelList]);
-  const key = ["tasks", me.orgId];
-  const { data: all } = useTasks(me.orgId);
-  const { data: deps = [] } = useDeps(me.orgId);
-  const blocked = useMemo(() => blockedIds(deps, all ?? tasks), [deps, all, tasks]);
+  const { filters, active: filtered, clear } = useTaskFilters(projectId, ["status"]);
+  const [shown, setShown] = useState<Record<TaskStatus, number>>({ todo: STEP, in_progress: STEP, blocked: STEP, done: STEP });
+  const showMore = (col: TaskStatus, n: number) => setShown((s) => ({ ...s, [col]: s[col] + n }));
+  // one more than shown: a card dropped at the end is ranked before the first hidden one
+  const query = useTaskPage(me.orgId, { filters, group: "status", limit: STEP + 1, more: Object.fromEntries(COLUMNS.filter((c) => shown[c.id] !== STEP).map((c) => [c.id, shown[c.id] + 1])) });
+  const edit = useTaskEdit(me.orgId);
+  const add = useAddTask(me.orgId);
 
-  // The query cache is the single source of truth; drags edit it optimistically.
-  const board = useMemo(() => group(tasks), [tasks]);
-  const [active, setActive] = useState<WorkTask | null>(null);
-  const patchCache = (id: string, values: Partial<WorkTask>) => qc.setQueryData<WorkTask[]>(key, (old) => old?.map((t) => (t.id === id ? { ...t, ...values } : t)));
+  const [active, setActive] = useState<PageTask | null>(null);
+  const [drag, setDrag] = useState<{ status: TaskStatus; rank: number } | null>(null); // where the dragged card is now; saved on drop
+  const [tab, setTab] = useState<TaskStatus>("todo"); // phones show one column at a time
 
-  // Space picks up and drops a card; Enter opens it.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  const board = useMemo(() => {
+    const page = active && drag && query.data ? patchPage(query.data, [active.id], drag, "status", true) : query.data;
+    return Object.fromEntries(COLUMNS.map((c) => { const g = page?.groups.find((x) => x.key === c.id); return [c.id, { tasks: g?.tasks ?? [], count: g?.count ?? 0 }]; })) as Board;
+  }, [query.data, active, drag]);
+
+  // Space picks up and drops a card; Enter opens it. A finger must rest 250 ms first: until then the page scrolls.
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 5 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] } }));
-  const findCol = (id: string): TaskStatus | undefined =>
-    (Object.keys(board) as TaskStatus[]).find((k) => k === id || board[k].some((t) => t.id === id));
+  const findCol = (id: string): TaskStatus | undefined => COLUMNS.find((c) => c.id === id || board[c.id].tasks.some((t) => t.id === id))?.id;
+  const columnName = (s: TaskStatus) => COLUMNS.find((c) => c.id === s)!.label;
+  const place = (task: PageTask, to: { status: TaskStatus; rank: number }) => void edit([task], to, task.status === to.status ? t("Order changed") : t("Moved to {x}", { x: columnName(to.status) }));
 
-  const move = useMutation({
-    mutationFn: async ({ id, status, rank }: { id: string; status: TaskStatus; rank: number }) => {
-      // RLS hides rows you can't edit: PostgREST then answers 200 with no rows, not an error
-      const { data, error } = await supabase.from("tasks").update({ status, rank }).eq("id", id).select("id");
-      if (error) throw new Error(errorText(error));
-      if (!data.length) throw new Error(t("You can't move this task"));
-    },
-    onMutate: () => qc.cancelQueries({ queryKey: key }),
-    onError: (e) => toast(e.message, "bad"),
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
-  });
-
-  const add = useMutation({
-    mutationFn: async ({ title, status }: { title: string; status: TaskStatus }) => {
-      const col = board[status];
-      const { data, error } = await supabase.from("tasks").insert({ org_id: me.orgId, project_id: projectId ?? null, title, status, created_by: me.id, rank: rankBetween(col.at(-1)?.rank) }).select("id").single();
-      if (error) throw new Error(errorText(error));
-      const { error: assignError } = await supabase.from("task_assignees").insert({ task_id: data.id, user_id: me.id });
-      if (assignError) throw new Error(errorText(assignError));
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-    onError: (e) => toast(e.message, "bad"),
-  });
-
-  const onStart = (e: DragStartEvent) => setActive(tasks.find((t) => t.id === e.active.id) ?? null);
-
+  const onStart = (e: DragStartEvent) => { setActive(COLUMNS.flatMap((c) => board[c.id].tasks).find((t) => t.id === e.active.id) ?? null); setDrag(null); };
   const onOver = ({ active: a, over }: DragOverEvent) => {
     if (!over) return;
     const from = findCol(String(a.id)), to = findCol(String(over.id));
     if (!from || !to || from === to) return;
     // hop columns: land at the hovered card (or the end) so the drop position is meaningful
-    const target = board[to];
+    const target = board[to].tasks;
     const idx = target.findIndex((t) => t.id === over.id);
-    const rank = idx < 0 ? rankBetween(target.at(-1)?.rank) : rankBetween(target[idx - 1]?.rank, target[idx]?.rank);
-    patchCache(String(a.id), { status: to, rank });
+    setDrag({ status: to, rank: idx < 0 ? tailRank(target, shown[to]) : rankBetween(target[idx - 1]?.rank, target[idx]?.rank) });
   };
-
+  const stop = () => { setActive(null); setDrag(null); };
   const onEnd = ({ active: a, over }: DragEndEvent) => {
-    setActive(null);
-    if (!over) return;
     const col = findCol(String(a.id));
-    if (!col) return;
-    const list = [...board[col]];
-    const from = list.findIndex((t) => t.id === a.id);
-    let to = list.findIndex((t) => t.id === over.id);
-    if (to < 0) to = from;
-    const [item] = list.splice(from, 1);
-    list.splice(to, 0, item!);
-    const rank = to === from && from >= 0 ? item!.rank : rankBetween(list[to - 1]?.rank, list[to + 1]?.rank);
-    patchCache(String(a.id), { status: col, rank });
-    if (active && (active.status !== col || active.rank !== rank)) move.mutate({ id: String(a.id), status: col, rank });
+    if (over && col && active) {
+      const list = [...board[col].tasks];
+      const from = list.findIndex((t) => t.id === a.id);
+      let to = list.findIndex((t) => t.id === over.id);
+      if (to < 0) to = from;
+      const [item] = list.splice(from, 1);
+      list.splice(to, 0, item!);
+      const rank = to === from ? item!.rank : rankBetween(list[to - 1]?.rank, list[to + 1]?.rank);
+      if (active.status !== col || active.rank !== rank) place(active, { status: col, rank });
+    }
+    stop();
   };
 
-  if (loading) return <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{COLUMNS.map((c) => <div key={c.id} className="skeleton h-[420px]" />)}</div>;
+  if (!query.data) return query.isError ? <QueryError error={query.error} onRetry={() => query.refetch()} />
+    : <div role="status" aria-label={t("Loading")} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{COLUMNS.map((c) => <div key={c.id} className="skeleton h-[420px]" />)}</div>;
+  if (query.data.total === 0) return <NoTasks filtered={filtered} onClear={clear} projectId={projectId} />;
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={() => { setActive(null); qc.invalidateQueries({ queryKey: key }); }}>
+    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onStart} onDragOver={onOver} onDragEnd={onEnd} onDragCancel={stop}>
       <p id="board-help" className="sr-only">{t("Press Enter to open the task. Press Space to pick it up, the arrow keys to move it, and Space again to drop it.")}</p>
+      {phone && (
+        <div className="-mx-4 mb-3 overflow-x-auto px-4 [scrollbar-width:none]">
+          <Segmented label={t("Column")} value={tab} onChange={setTab} options={COLUMNS.map((c) => ({ id: c.id, label: c.label, count: board[c.id].count }))} />
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {COLUMNS.map((c) => <Column key={c.id} {...c} tasks={board[c.id]} people={people} labels={labels} blocked={blocked} canAdd={me.isStaff} canMove={(t) => me.isStaff || t.created_by === me.id}
-          onAdd={(title, status) => add.mutate({ title, status })} onOpen={openTask} />)}
+        {COLUMNS.filter((c) => !phone || c.id === tab).map((c) => <Column key={c.id} {...c} {...board[c.id]} shown={shown[c.id]} onMore={() => showMore(c.id, STEP)} people={people} labels={labels} canAdd={me.isStaff} canMove={(t) => me.isStaff || t.created_by === me.id}
+          onAdd={(title, status) => add.mutate({ title, status, project_id: projectId ?? null, assignee: me.id, rank: tailRank(board[status].tasks, shown[status]) }, { onSuccess: () => showMore(status, 1) })}
+          onOpen={openTask} onMove={(task, to) => place(task, { status: to, rank: tailRank(board[to].tasks, shown[to]) })} />)}
       </div>
-      <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.16,1,0.3,1)" }}>{active && <Card task={active} people={people} labels={labels} overlay />}</DragOverlay>
+      <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.16,1,0.3,1)" }}>{active && <Card task={active} people={people} labels={labels} overlay />}</DragOverlay>
     </DndContext>
   );
 }
 
 export default function BoardPage() {
-  const me = useMe();
-  const [filters, , clear] = useFilters();
-  const { data: tasks, isPending, isError, error, refetch } = useTasks(me.orgId);
-  const shown = useMemo(() => applyFilters(tasks ?? [], { ...filters, status: undefined }, me.id), [tasks, filters, me.id]);
-  const filtered = (tasks?.length ?? 0) > 0 && shown.length === 0;
-
+  useDefaultView();
   return (
     <Page wide>
-      <PageHeader eyebrow={t("Board")} title={t("Work in")} accent={t("flight.")} actions={<ViewSwitch />}>
-        {t("Drag cards between columns. Everyone sees the change live.")}
-      </PageHeader>
-      <FilterBar hide={["status"]} />
-      {isError && !tasks ? <QueryError error={error} onRetry={() => refetch()} />
-        : filtered
-        ? <Empty title={t("No task matches these filters")} action={<button className="btn btn-ghost" onClick={clear}>{t("Clear filters")}</button>}>{t("Try a wider due range or another assignee.")}</Empty>
-        : <TaskBoard tasks={shown} loading={isPending} />}
+      <PageHeader title={t("Board")} tabs={<ViewSwitch />} actions={<ViewsMenu />} />
+      <FilterBar hide={["status"]}><DisplayMenu list={false} /></FilterBar>
+      <TaskBoard />
       <TaskDrawerHost />
     </Page>
   );

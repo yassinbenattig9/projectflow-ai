@@ -9,6 +9,7 @@ describe("contextFrom", () => {
     expect(contextFrom(`/app/projects/${ID}`, "")).toEqual({ projectId: ID });
     expect(contextFrom(`/app/projects/${ID}`, `?task=${ID}`)).toEqual({ taskId: ID }); // the open drawer wins
     expect(contextFrom("/app/my-work", "")).toEqual({ page: "my-work" });
+    expect(contextFrom("/app", "")).toEqual({ page: "my-work" }); // Home
   });
   it("ignores pages and ids that aren't records", () => {
     expect(contextFrom("/app/tickets/new", "")).toEqual({});

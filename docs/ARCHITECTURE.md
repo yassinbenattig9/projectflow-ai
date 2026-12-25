@@ -78,7 +78,7 @@ Full detail in [SECURITY.md](SECURITY.md).
 - **Column-level grants**: clients may update only the columns a person can legitimately set (for example a requester can change a ticket's status and rating but not its priority or assignee). Server-controlled columns (AI fields, SLA timestamps, counters) are not writable by clients.
 - **Security-definer functions** set `search_path = ''`, revoke execute from `public` and `anon`, and grant to `authenticated` only for RPCs the app calls. Each exposed function must be listed on a `-- @exposes:` line in its migration; a DB test fails otherwise. Trigger functions are not executable by anyone.
 - **Audit log**: an `audit_row` trigger (security definer) records inserts, updates and deletes on 21 tables: organisation, memberships, invitations, teams and team members, catalog (applications, intervention types), skills, SLA policies, projects, tasks, KB articles, holidays, time categories, timesheets, leave, automation rules, attachments, project docs, email intake settings and email decisions. Only admins can read it. Copilot conversations are deliberately not audited, so private prompts never land in an admin-readable table.
-- **Rate limits**: `/ai/*` 30/min per user, copilot 10 turns/min per user, email "Check now" once per 30 s per org. All three are in-process.
+- **Rate limits**: `/ai/*` 30/min per user, copilot 10 turns/min per user, email "Check now" once per 30 s per org. Counted in Postgres, shared by every API instance.
 
 ## Data flows
 
@@ -111,9 +111,17 @@ See [EMAIL_INTAKE.md](EMAIL_INTAKE.md) for configuration. In short: the API job 
 - `run_sla_monitor()` (every minute, as the system): notifies leads and sets `escalated_at` for high/critical tickets unassigned after 15 minutes and for assigned/in-progress tickets past `resolution_due`; closes `resolved` tickets after 72 hours and `pending_user` tickets after 7 days in that state.
 - Automation rules (`automation_rules`) are validated JSON: trigger, `all`/`any` conditions, 1–10 actions. Event triggers (`ticket_created`, status/priority changes, assignment, comments, task created/status) run inside the writing transaction from `*_zz_automations` triggers. Time triggers (`ticket_sla_at_risk`, `ticket_sla_breached`, `ticket_idle`, `task_overdue`, `project_health_changed`) run from `run_automations()` every 5 minutes, once per entity (`automation_marks`). Actions run as the system through the same transition rules; a rule never re-fires on its own change, chains stop at depth 3, and one transaction runs at most 50 rules. Each run is logged in `automation_runs`.
 
+## Multi-tenant rules
+
+- **A row never points into another workspace.** `workspace_guard_tables()` puts a trigger on every table with an `org_id`: each reference is checked against the row's own workspace. The last migration of a release calls it again, so new tables are covered.
+- **Every permission helper asks the session too.** `is_member`, `is_staff`, `is_lead`, `my_role`, `member_orgs` and `shares_org` answer no while the session still owes a second step (`session_allows`).
+- **Plans are limits in SQL** (`org_has`, `org_limit`): the web app writes straight to Postgres, so a hidden button is not a limit.
+- **Shared jobs take turns.** Webhooks, emails and repeating tasks are picked by workspace rank, so one busy or broken workspace can't hold up the others.
+- **Exports are complete by test.** A database test fails when a new workspace table is neither exported nor listed as left out on purpose.
+
 ## Known limits
 
-- Rate limits, the email intake timer and the orphaned-file sweep live in the API process. With several API instances, move limits to shared storage and the jobs to one scheduler.
+- The email intake timer and the orphaned-file sweep live in the API process. With several API instances, use one scheduler.
 - One email MCP server per API instance; organisations are separated by mailbox label.
-- Invitations and notifications are in-app only; there is no outgoing email.
+- Emails, webhooks and repeating tasks go out when the API's jobs run: every minute with pg_cron calling `/cron/jobs` ([EMAIL.md](EMAIL.md)), once a day with Vercel's own cron alone.
 - The copilot's tool loop needs Groq.

@@ -21,6 +21,14 @@ describe("notification preferences", () => {
     expect(found.size).toBeGreaterThan(10);
     expect([...found].filter((x) => !listed.has(x))).toEqual([]);
   });
+  it("list each type once", () => {
+    expect(NOTIFY_TYPES.map((x) => x.type)).toEqual([...new Set(NOTIFY_TYPES.map((x) => x.type))]);
+  });
+  it("promise the same email defaults as the database", () => {
+    const sql = readFileSync(join(migrations, "20261224000350_mail.sql"), "utf8");
+    const list = /p_type in \(([^)]*)\)/.exec(sql.slice(sql.indexOf("function public.notify_email_default")))![1]!.match(/[a-z_]+/g)!;
+    expect(NOTIFY_TYPES.filter((x) => x.email).map((x) => x.type).sort()).toEqual([...list].sort());
+  });
   it("show each role only the types that can reach it", () => {
     const types = (me: { isStaff: boolean; isLead: boolean }) => groupedFor(me).flatMap(([, xs]) => xs.map((x) => x.type));
     expect(types({ isStaff: true, isLead: true })).toHaveLength(NOTIFY_TYPES.length);

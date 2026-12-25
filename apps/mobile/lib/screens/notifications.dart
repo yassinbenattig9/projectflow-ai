@@ -11,12 +11,16 @@ import 'widgets.dart';
 /// The signed-in user's latest notifications, kept live by realtime while the shell is up (web: Layout Notifications).
 final notes = ValueNotifier<List<Map<String, dynamic>>?>(null);
 final notesError = ValueNotifier<Object?>(null);
+
+/// Unread count per workspace: the list shows one workspace, the settings sheet hints at the others.
+Map<String, int> unreadByOrg = {};
 RealtimeChannel? _channel;
 
 Future<void> loadNotes() async {
   try {
-    notes.value = await db.from('notifications').select().eq('user_id', me!.id).order('created_at', ascending: false).limit(30);
+    notes.value = await db.from('notifications').select().eq('user_id', me!.id).eq('org_id', me!.orgId).order('created_at', ascending: false).limit(30);
     notesError.value = null;
+    if (workspaces.length > 1) unreadByOrg = {for (final r in await db.rpc('unread_by_org') as List) r['org_id']: r['unread']};
   } catch (e) {
     notesError.value = e;
   }
@@ -111,7 +115,7 @@ class NotificationsScreen extends StatelessWidget {
   Future<void> markAll(BuildContext context) async {
     HapticFeedback.lightImpact();
     try {
-      await db.from('notifications').update({'read_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', me!.id).isFilter('read_at', null);
+      await db.from('notifications').update({'read_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', me!.id).eq('org_id', me!.orgId).isFilter('read_at', null);
       await loadNotes();
     } catch (e) {
       if (context.mounted) toast(context, errorText(e));

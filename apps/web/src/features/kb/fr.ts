@@ -133,7 +133,6 @@ export default {
   "This solved my problem": "Cela a résolu mon problème",
   "Glad that sorted it.": "Ravi que ce soit réglé.",
   "No request was created. If the problem comes back, you can describe it again in a few seconds.": "Aucune demande n'a été créée. Si le problème revient, vous pourrez le décrire à nouveau en quelques secondes.",
-  "Back to overview": "Retour à l'accueil",
   "I still need help": "J'ai encore besoin d'aide",
   // wave 2: languages, feedback, diff
   "Translate into {lang}": "Traduire en {lang}",

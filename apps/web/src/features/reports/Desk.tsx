@@ -55,20 +55,20 @@ export function DeskView({ r, range, lead, people }: { r: DeskReport; range: { f
 
       <ReportSection title={t("Volume over time")} sub={t("Tickets created and resolved per {unit}; the line is the open backlog at the end of each {unit}.", { unit: r.unit === "week" ? t("week") : t("day") })}
         insight={insight(t("Tickets created"), cur.created, prev.created, "none", { steady: 5 })}
-        csv={{ name: file("ticket-volume"), rows: [[t("Date"), t("Created"), t("Resolved"), t("Backlog")], ...r.series.map((s) => [s.d, s.created, s.resolved, s.backlog])] }}
-        columns={[{ label: r.unit === "week" ? t("Week of") : t("Date") }, { label: t("Created"), num: true }, { label: t("Resolved"), num: true }, { label: t("Backlog"), num: true }]}
+        csv={{ name: file("ticket-volume"), rows: [[t("Date"), t("Created##count"), t("Resolved##count"), t("Backlog")], ...r.series.map((s) => [s.d, s.created, s.resolved, s.backlog])] }}
+        columns={[{ label: r.unit === "week" ? t("Week of") : t("Date") }, { label: t("Created##count"), num: true }, { label: t("Resolved##count"), num: true }, { label: t("Backlog"), num: true }]}
         rows={r.series.map((s) => [fmtDay(s.d, { day: "numeric", month: "short", year: "numeric" }), fmtNum(s.created), fmtNum(s.resolved), fmtNum(s.backlog)])}>
         <TimeChart data={r.series} xFmt={fx} yLabel={t("Tickets")} series={[
-          { key: "created", name: t("Created"), color: c.s1, kind: "bar" },
-          { key: "resolved", name: t("Resolved"), color: c.s2, kind: "bar" },
+          { key: "created", name: t("Created##count"), color: c.s1, kind: "bar" },
+          { key: "resolved", name: t("Resolved##count"), color: c.s2, kind: "bar" },
           { key: "backlog", name: t("Backlog"), color: c.s3, kind: "line" },
         ]} />
       </ReportSection>
 
       <ReportSection title={t("Where tickets come from")} sub={t("Created in the period, with resolution time and SLA compliance for each group. A person in two teams counts in both.")}
-        csv={{ name: file(`tickets-by-${dim}`), rows: [[t("Group"), t("Created"), t("Resolved"), t("First response · median (min)"), t("Resolution · median (min)"), t("Resolution · p90 (min)"), t("SLA met %")],
+        csv={{ name: file(`tickets-by-${dim}`), rows: [[t("Group"), t("Created##count"), t("Resolved##count"), t("First response · median (min)"), t("Resolution · median (min)"), t("Resolution · p90 (min)"), t("SLA met %")],
           ...rows.map((b) => [dimName(dim, b.key, b.name), b.created, b.resolved, b.frt_median, b.res_median, b.res_p90, b.sla_pct])] }}
-        columns={[{ label: t("Group") }, { label: t("Created"), num: true }, { label: t("Resolved"), num: true }, { label: t("First response · median"), num: true },
+        columns={[{ label: t("Group") }, { label: t("Created##count"), num: true }, { label: t("Resolved##count"), num: true }, { label: t("First response · median"), num: true },
           { label: t("Resolution · median"), num: true }, { label: t("Resolution · p90"), num: true }, { label: t("SLA met"), num: true }]}
         rows={rows.map((b) => [dimName(dim, b.key, b.name), fmtNum(b.created), fmtNum(b.resolved), fmtMin(b.frt_median), fmtMin(b.res_median), fmtMin(b.res_p90), fmtPct(b.sla_pct, 1)])}>
         <div className="mb-4"><Segmented label={t("Break down by")} value={dim} onChange={setDim} options={DIMS.map((d) => ({ id: d.id, label: d.label() }))} /></div>
@@ -127,8 +127,8 @@ export function DeskView({ r, range, lead, people }: { r: DeskReport; range: { f
         {lead ? (
           <ReportSection title={t("Self-service deflections")} sub={t("Times someone found an answer in the knowledge base instead of opening a ticket, next to tickets created.")}
             insight={{ text: t("Answered by the knowledge base: {a} · tickets created: {b}", { a: fmtNum(cur.deflections), b: fmtNum(cur.created) }), tone: "none" }}
-            csv={{ name: file("deflections"), rows: [[t("Date"), t("Deflections"), t("Created")], ...r.series.map((s) => [s.d, s.deflections, s.created])] }}
-            columns={[{ label: r.unit === "week" ? t("Week of") : t("Date") }, { label: t("Deflections"), num: true }, { label: t("Created"), num: true }]}
+            csv={{ name: file("deflections"), rows: [[t("Date"), t("Deflections"), t("Created##count")], ...r.series.map((s) => [s.d, s.deflections, s.created])] }}
+            columns={[{ label: r.unit === "week" ? t("Week of") : t("Date") }, { label: t("Deflections"), num: true }, { label: t("Created##count"), num: true }]}
             rows={r.series.map((s) => [fmtDay(s.d), fmtNum(s.deflections), fmtNum(s.created)])}>
             <TimeChart height={220} data={r.series} xFmt={fx} yLabel={t("Count")} series={[
               { key: "created", name: t("Tickets created"), color: c.s1, kind: "line" },
@@ -144,7 +144,7 @@ export function DeskView({ r, range, lead, people }: { r: DeskReport; range: { f
       </div>
 
       <ReportSection title={t("SLA breaches")} sub={t("Tickets whose resolution deadline fell in the period and was missed, most overdue first ({n} total).", { n: cur.breaches })}
-        csv={{ name: file("sla-breaches"), rows: [[t("Ticket"), t("Title"), t("Priority"), t("Status"), t("Assignee"), t("Due"), t("Resolved"), t("Overdue (min)")],
+        csv={{ name: file("sla-breaches"), rows: [[t("Ticket"), t("Title"), t("Priority"), t("Status"), t("Assignee"), t("Due"), t("Resolved##count"), t("Overdue (min)")],
           ...r.breaches.map((b) => [ticketRef(b.number), b.title, b.priority, b.status, name(people, b.assignee_id), b.resolution_due, b.resolved_at, b.overdue_min])] }}
         columns={[{ label: t("Ticket") }, { label: t("Priority") }, { label: t("Assignee") }, { label: t("Due") }, { label: t("Resolved on") }, { label: t("Overdue by"), num: true }]}
         rows={r.breaches.map((b) => [
@@ -164,9 +164,9 @@ export function AgentsView({ rows, range, people }: { rows: AgentRow[]; range: {
   const sorted = [...rows].sort((a, b) => b.resolved - a.resolved);
   return (
     <ReportSection title={t("Agent leaderboard")} sub={t("Tickets resolved in the period by their assignee, with median resolution time, SLA compliance and satisfaction. Volume depends on the work routed to each person: read it with the medians.")}
-      csv={{ name: csvName("agent-leaderboard", range.from, range.to), rows: [[t("Agent"), t("Resolved"), t("Resolution · median (min)"), t("SLA met %"), t("Satisfaction"), t("Ratings")],
+      csv={{ name: csvName("agent-leaderboard", range.from, range.to), rows: [[t("Agent"), t("Resolved##count"), t("Resolution · median (min)"), t("SLA met %"), t("Satisfaction"), t("Ratings")],
         ...sorted.map((a) => [name(people, a.user_id), a.resolved, a.res_median, a.sla_pct, a.csat, a.csat_n])] }}
-      columns={[{ label: t("Agent") }, { label: t("Resolved"), num: true }, { label: t("Resolution · median"), num: true }, { label: t("SLA met"), num: true }, { label: t("Satisfaction"), num: true }]}
+      columns={[{ label: t("Agent") }, { label: t("Resolved##count"), num: true }, { label: t("Resolution · median"), num: true }, { label: t("SLA met"), num: true }, { label: t("Satisfaction"), num: true }]}
       rows={sorted.map((a) => [
         <span key="a" className="flex items-center gap-2 whitespace-nowrap"><Avatar name={name(people, a.user_id)} color={people?.get(a.user_id)?.avatar_color} size={22} />{name(people, a.user_id)}</span>,
         fmtNum(a.resolved), fmtMin(a.res_median), fmtPct(a.sla_pct, 1), a.csat == null ? "—" : t("{x}/5 ({n})", { x: fmtNum(a.csat, 2), n: a.csat_n }),

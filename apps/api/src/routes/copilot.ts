@@ -27,8 +27,8 @@ const HISTORY = 12;
 export function fallbackAnswer(message: string, lang: "en" | "fr") {
   const q = encodeURIComponent(message.slice(0, 80));
   return lang === "fr"
-    ? `Le copilote n'est pas disponible pour le moment. Vous pouvez chercher vous-même :\n\n- [Rechercher dans la base de connaissances](/app/kb?q=${q})\n- [Voir les tickets](/app/tickets)\n- [Mon travail](/app/my-work)\n\nAstuce : ⌘K ouvre la recherche partout.`
-    : `The copilot isn't available right now. You can still find it yourself:\n\n- [Search the knowledge base](/app/kb?q=${q})\n- [Browse tickets](/app/tickets)\n- [My work](/app/my-work)\n\nTip: ⌘K opens search anywhere.`;
+    ? `Le copilote n'est pas disponible pour le moment. Vous pouvez chercher vous-même :\n\n- [Rechercher dans la base de connaissances](/app/kb?q=${q})\n- [Voir les tickets](/app/tickets)\n- [Mon travail](/app)\n\nAstuce : ⌘K ouvre la recherche partout.`
+    : `The copilot isn't available right now. You can still find it yourself:\n\n- [Search the knowledge base](/app/kb?q=${q})\n- [Browse tickets](/app/tickets)\n- [My work](/app)\n\nTip: ⌘K opens search anywhere.`;
 }
 
 /**
@@ -84,7 +84,7 @@ export default function copilot(app: App) {
     const db = c.get("db"), userId = c.get("userId");
     const r = await role(db, input.orgId, userId);
     if (!r) throw new HTTPException(403, { message: "Not a member of this organization" });
-    await limit("copilot", userId); // on top of the /ai/* quota: a turn can cost 6 model calls
+    await limit("copilot", userId, process.env.GROQ_API_KEY ? input.orgId : undefined); // one turn = one AI action, whatever it takes; free without a model
     const started = Date.now();
 
     // the thread: an existing one must be readable (RLS: the caller's own), else start one titled after the question

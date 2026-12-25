@@ -97,6 +97,7 @@ describe("ticket deadlines", () => {
     const shift = await asMany(async (tx, become) => {
       // every day, all day, so two hours paused = two business hours
       await tx.query(`update public.organizations set timezone = 'UTC', work_start = '00:00', work_end = '23:59:59', work_days = '{1,2,3,4,5,6,7}' where id = $1`, [ORG]);
+      await tx.query(`delete from public.holidays where org_id = $1`, [ORG]); // today may be one
       const out: Record<string, number> = {};
       for (const business of [true, false]) {
         await become(LEILA);

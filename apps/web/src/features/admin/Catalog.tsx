@@ -91,7 +91,7 @@ export default function Catalog() {
           <ul className="divide-y divide-line border-y border-line">
             {data.apps.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-                <span className={clsx("flex min-w-0 flex-1 items-center gap-2.5", !a.is_active && "opacity-55")}>
+                <span className={clsx("flex min-w-0 flex-1 basis-full items-center gap-2.5 sm:basis-0", !a.is_active && "opacity-55")}>
                   <Dot color={a.color} /><span className="truncate font-medium">{a.name}</span>
                   <span className="text-[12.5px] text-mute">{((n) => plural(n, t("{n} type", { n }), t("{n} types", { n })))(data.types.filter((x) => x.application_id === a.id).length)}</span>
                   {!a.is_active && <span className="rounded-full bg-fg/[.06] px-2 py-0.5 text-[11.5px] text-mute">{t("Inactive")}</span>}
@@ -117,7 +117,7 @@ export default function Catalog() {
                   <ul className="divide-y divide-line border-y border-line">
                     {g.types.map((x) => (
                       <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-                        <span className={clsx("min-w-0 flex-1", !x.is_active && "opacity-55")}>
+                        <span className={clsx("min-w-0 flex-1 basis-full sm:basis-0", !x.is_active && "opacity-55")}>
                           <span className="block truncate font-medium">{x.name}{!x.is_active && <span className="ml-2 rounded-full bg-fg/[.06] px-2 py-0.5 text-[11.5px] font-normal text-mute">{t("Inactive")}</span>}</span>
                           <span className="block text-[12.5px] text-mute">{t("about {d}", { d: duration(x.default_minutes) })} · {t("needs level {n}+", { n: x.required_level })}</span>
                         </span>

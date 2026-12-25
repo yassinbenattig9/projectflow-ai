@@ -10,14 +10,14 @@ export interface KbArticle {
   id: string; org_id: string; category_id: string | null; title: string; slug: string; summary: string; body: string; tags: string[];
   status: KbStatus; audience: KbAudience; author_id: string; updated_by: string | null; view_count: number;
   helpful_yes: number; helpful_no: number; published_at: string | null; created_at: string; updated_at: string;
-  lang: Lang; group_id: string;
+  lang: Lang; group_id: string; is_public: boolean;
 }
 export type KbListItem = Omit<KbArticle, "body">;
 export interface KbHit { id: string; slug: string; title: string; summary: string; category_id: string | null; status: KbStatus; audience: KbAudience; lang: Lang; updated_at: string; rank: number; snippet: string }
 export interface KbVersion { id: number; version: number; title: string; summary: string; body: string; tags: string[]; category_id: string | null; edited_by: string | null; saved_at: string }
 
 /** Everything but the body: what lists and cards need. */
-export const LIST_COLS = "id, org_id, category_id, title, slug, summary, tags, status, audience, author_id, updated_by, view_count, helpful_yes, helpful_no, published_at, created_at, updated_at, lang, group_id";
+export const LIST_COLS = "id, org_id, category_id, title, slug, summary, tags, status, audience, author_id, updated_by, view_count, helpful_yes, helpful_no, published_at, created_at, updated_at, lang, group_id, is_public";
 
 export const LANG_NAME: Record<Lang, string> = { en: "English", fr: "Français" };
 export const otherLang = (l: Lang): Lang => (l === "en" ? "fr" : "en");

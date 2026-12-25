@@ -32,7 +32,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 const Change = ({ from, to }: { from: ReactNode; to: ReactNode }) => (
-  <span><span className="text-mute line-through decoration-line-strong">{from}</span> <span aria-hidden className="text-dim">→</span><span className="sr-only">{t("to")}</span> <span className="font-medium">{to}</span></span>
+  <span><span className="text-mute line-through decoration-line-strong">{from}</span> <span aria-hidden className="text-dim">→</span><span className="sr-only">{t("to##change")}</span> <span className="font-medium">{to}</span></span>
 );
 
 /** Exactly what will happen, then the user decides. Nothing runs until they confirm, and it runs as them. */
@@ -54,7 +54,7 @@ function Details({ p }: { p: Proposal }) {
       {p.description && <Row label={t("Details")}><span className="whitespace-pre-wrap">{p.description}</span></Row>}
     </>;
     case "comment": return <>
-      <Row label={t("On")}>{p.target.label}</Row>
+      <Row label={t("On##target")}>{p.target.label}</Row>
       <Row label={t("Visible to")}>{p.internal ? t("Support staff only") : p.target.type === "ticket" ? t("The requester and support staff") : t("Everyone who can see the task")}</Row>
       <blockquote className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-fg/[.04] px-3 py-2.5 text-[13.5px] leading-relaxed">{p.body}</blockquote>
     </>;
@@ -65,7 +65,7 @@ function Details({ p }: { p: Proposal }) {
       {p.changes.assignee && <Row label={t("Assignee")}><Change from={p.changes.assignee.from?.name ?? t("Unassigned")} to={p.changes.assignee.to.name} /></Row>}
     </>;
     case "log_time": return <>
-      <Row label={t("On")}>{p.target.label}</Row>
+      <Row label={t("On##target")}>{p.target.label}</Row>
       <Row label={t("Time")}>{duration(p.minutes)}</Row>
       <Row label={t("Day")}>{day(p.date)}</Row>
       {p.note && <Row label={t("Note")}>{p.note}</Row>}
@@ -95,21 +95,21 @@ export function ProposalCard({ proposal: p, message }: { proposal: Proposal; mes
       <div className="flex items-center justify-between gap-3 border-b border-line px-3.5 py-2.5">
         <p className="text-[13px] font-medium">{title(p)}</p>
         {state === "pending" && <span className="text-[11.5px] text-dim">{t("Needs your confirmation")}</span>}
-        {state === "done" && <span className="flex items-center gap-1 text-[12px] font-medium text-ok"><Check size={13} />{t("Done")}</span>}
+        {state === "done" && <span className="flex items-center gap-1 text-[12px] font-medium text-ok"><Check size={13} />{t("Done##action")}</span>}
         {state === "dismissed" && <span className="text-[12px] text-dim">{t("Dismissed")}</span>}
       </div>
       <dl className={settled ? "px-3.5 py-2.5 text-[13px] opacity-70" : "px-3.5 py-2.5 text-[13px]"}><Details p={p} /></dl>
       {run.error && <p role="alert" className="mx-3.5 mb-2.5 rounded-lg bg-bad/10 px-3 py-2 text-[12.5px] text-bad first-letter:uppercase">{run.error.message}</p>}
       {!settled && (
         <div className="flex items-center justify-end gap-2 border-t border-line px-3.5 py-2.5">
-          <button className="btn btn-quiet btn-sm" disabled={run.isPending} onClick={() => run.mutate(false)}>{t("Dismiss")}</button>
+          <button className="btn btn-quiet btn-sm" disabled={run.isPending} onClick={() => run.mutate(false)}>{t("Dismiss##proposal")}</button>
           <button className="btn btn-solid btn-sm" disabled={run.isPending} onClick={() => run.mutate(true)}>
             {run.isPending && <Spinner size={12} />}{verb(p)}
           </button>
         </div>
       )}
       {state === "done" && to && (
-        <div className="border-t border-line px-3.5 py-2 text-right"><Link to={to} className="text-[12.5px] font-medium text-mute hover:text-fg">{t("Open")} →</Link></div>
+        <div className="border-t border-line px-3.5 py-2 text-right"><Link to={to} className="text-[12.5px] font-medium text-mute hover:text-fg">{t("Open##verb")} →</Link></div>
       )}
     </section>
   );

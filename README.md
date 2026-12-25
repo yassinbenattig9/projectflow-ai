@@ -18,7 +18,9 @@ A plain-language tour of every screen is in **[docs/feature-guide.html](docs/fea
 |---|---|
 | **Service desk** | Plain-language request form with AI triage (application, type, priority, title in the user's language) and knowledge-base answers before the ticket is sent. Eight-state lifecycle enforced in Postgres. SLA clocks, escalation and auto-close (pg_cron). Public replies, internal notes, ratings, attachments. |
 | **Auto-assignment** | Transparent scoring in SQL: `0.40·skill level + 0.35·free capacity + 0.15·speed on this type + 0.10·idle time`. Only qualified, available engineers under capacity are eligible; otherwise the ticket queues by priority. Approved leave takes people out of routing. |
-| **Work management** | Tasks with a slide-over detail (checklist, blockers with cycle detection, labels, @mentions, history, time, files). A task can be linked to the ticket it is for. Board, List (bulk edit), Calendar and Timeline views sharing one set of URL filters. My work. |
+| **Outside customers** | People without an account write by email, through a branded portal (`/p/<slug>`) or a widget on your own site. They follow and answer their request from a private link. Customer directory, duplicate merging, blocking. |
+| **Ticket handling** | Own status names on top of the fixed lifecycle, shared views, canned replies, followers, @mentions, linked and merged tickets, one reply for many tickets about the same problem, bulk changes with undo, multi-step approvals, satisfaction ratings and report. |
+| **Work management** | Tasks with a slide-over detail (checklist, sub-tasks, blockers with cycle detection, labels, @mentions, history, time, files), repeating tasks, backlog and sprints with a burndown. A task can be linked to the ticket it is for. Board, List (bulk edit, undo), Calendar and Timeline (critical path, agreed plan, moving a task moves what waits on it) sharing one set of URL filters and saved views. |
 | **Projects** | Brief → AI questions → AI plan → manager approval → tasks. Members, milestones, health (computed, with override), planned vs logged hours, project docs with version history, Portfolio. |
 | **Knowledge base** | Articles in English and French (AI translation), full-text search ranked in the reader's language, version history with diff, helpful votes with feedback, AI answers grounded only in articles, deflection tracking, articles drafted from resolved tickets. |
 | **Time** | Timers (one per person, auto-stop at 10 h), manual entries, categories for non-ticket work, billable flag, weekly timesheets with approval, leave requests with approval and a team calendar, public holidays, contracted hours, capacity and utilisation. |
@@ -29,6 +31,12 @@ A plain-language tour of every screen is in **[docs/feature-guide.html](docs/fea
 | **Reports** | Service desk (volume, SLA, response and resolution times, reopen rate, CSAT, deflections, agent leaderboard), projects (health, throughput, cycle time, milestone slip, planned vs logged), time, arrivals heatmap. Insights, CSV, print layout, saved and pinned views. |
 | **Workspace admin** | Profile and notification preferences, organisation settings (time zone, hours), members and invitation links, teams, skills matrix, service catalog, SLA policies, audit log. |
 | **Mobile app** | Flutter app with My work, tickets (new request, thread, replies, status moves, rating), notifications and the voice copilot. See [apps/mobile/README.md](apps/mobile/README.md). |
+| **Autopilot** | Drafts the answer to a ticket from cited articles and past tickets. It can send by itself only if a lead turns that on, and holds back anything with a link, number or request the sources don't contain. |
+| **Email out** | Replies, notifications, digests and invitations by email in the reader's language, with one-click unsubscribe, bounce handling and replies that come back into the ticket. See [docs/EMAIL.md](docs/EMAIL.md). |
+| **Workspaces and plans** | Self-serve signup, several workspaces per person, plans with limits enforced in Postgres, a 14-day trial, Stripe subscriptions. See [docs/BILLING.md](docs/BILLING.md). |
+| **Sign-in security** | Authenticator app with recovery codes, workspace-wide requirement, device list with remote sign-out, sign-in alerts, joining by verified company domain. |
+| **Your data** | Import from Jira, Trello or any CSV with preview and undo; full workspace export; personal data download; account and workspace deletion with a grace period. |
+| **Developers** | REST API with scoped keys and OpenAPI, signed webhooks with retries, Slack and Teams messages. Reference at `/developers`. |
 | **Platform** | Realtime where it matters, notifications rendered in the reader's language, ⌘K palette with live search across tickets, articles, tasks and projects, Row-Level Security on every table. |
 
 ### Screenshots
@@ -108,7 +116,7 @@ flutter run --dart-define=SUPABASE_URL=http://127.0.0.1:54321 \
 
 ### Demo seats
 
-Local seed data, all `@atlas.test`, one organisation. The password is in `supabase/seed.sql`; the web login page has one-click buttons.
+Local seed data, all `@atlas.test`, one organisation. The password is in `supabase/seed.sql`; a local build has one-click buttons on the login page (a build that talks to a hosted database never contains the password).
 
 | User | Role |
 |---|---|
@@ -126,7 +134,7 @@ pnpm test
 cd apps/mobile && flutter test && flutter analyze
 ```
 
-The database tests load every migration and seed into [PGlite](https://pglite.dev) (no Docker) and check the rules as each persona with RLS, column grants and triggers in force: routing, the lifecycle, SLA, projects, tasks and task↔ticket links, knowledge base, time and leave, invitations, automations, storage access, reports, copilot privacy, email intake, isolation between organisations, and an audit of every function exposed to signed-in users. Web tests cover i18n coverage (every string has French, placeholders match), notification types and the pure logic. Mobile tests cover voice intents, spoken text and the ticket moves. CI runs typecheck, tests, the production web build and its size budget, `pnpm audit`, a gitleaks secret scan, Flutter analyze and tests, and Playwright end-to-end tests against a local Supabase on every push to `main` and on pull requests (`.github/workflows/ci.yml`). Run the E2E tests locally with `pnpm --filter @pf/web e2e` while the localstack web app is up on :5174 (`npx playwright install chromium` once).
+The database tests load every migration and seed into [PGlite](https://pglite.dev) (no Docker) and check the rules as each persona with RLS, column grants and triggers in force: routing, the lifecycle, SLA, projects, tasks and task↔ticket links, knowledge base, time and leave, invitations, automations, storage access, reports, copilot privacy, email intake, isolation between organisations, and an audit of every function exposed to signed-in users. Web tests cover i18n coverage (every string has French, placeholders match), notification types and the pure logic. Mobile tests cover voice intents, spoken text and the ticket moves. CI runs typecheck, tests, the production web build and its size budget, `pnpm audit`, a gitleaks secret scan, Flutter analyze and tests, and Playwright end-to-end tests against a local Supabase on every push to `main` and on pull requests (`.github/workflows/ci.yml`). Run the E2E tests locally with `pnpm --filter @pf/web e2e` against a local build on :5174 (`vite build --mode localstack`, then `vite preview --mode localstack --port 5174`), the API on :8788 and, for the component gallery, `pnpm dev` (`npx playwright install chromium` once).
 
 ## Deploy
 
@@ -143,7 +151,8 @@ The database tests load every migration and seed into [PGlite](https://pglite.de
 - Column-level grants keep server-controlled fields (SLA dates, AI results, counters) out of clients' reach; triggers enforce the state machines for everyone.
 - Security-definer functions use an empty `search_path`, are revoked from `anon`, and must be declared to pass an automated audit test. Changes to configuration and approvals are written to an admin-only audit log.
 - AI output is schema-validated, ids are checked, untrusted text is fenced, and the copilot can only propose; the user's own session applies the change.
-- Rate limits and daily AI quotas (per user, plus a global daily budget) counted in Postgres, so they hold across serverless instances; tune them in the `quota_limits` table, no env vars needed. 1 MB request bodies; CORS restricted to the web origin; security headers on API and web.
+- A workspace that requires two-step verification is closed to a password-only session in Postgres itself, not only in the interface.
+- Rate limits and daily AI quotas (per user, plus a global daily budget) counted in Postgres, so they hold across serverless instances; tune them in the `quota_limits` table, no env vars needed. 1 MB request bodies; CORS restricted to the web origin; an enforced Content-Security-Policy and security headers.
 
 Details and the vulnerability reporting process: [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -168,11 +177,12 @@ docs/           architecture, UML, security, runbook, features, email intake, fe
 ## Roadmap and known limits
 
 - The email intake timer and the orphaned-file sweep run in the API process (or the daily cron). With several long-running instances, move the jobs to one scheduler. Rate limits are already shared through Postgres.
-- Invitations and notifications are in-app only; there is no outgoing email, so email senders are not answered by mail.
+- Payments, outgoing email, bot protection and Google/Microsoft sign-in stay off until their keys are set. They are tested against stand-ins, not the real services.
+- The timeline shows the first 1,000 dated tasks. Undoing a bulk change doesn't undo what automations did because of it.
+- Not built: SAML single sign-on, SCIM, custom roles, own branding, company goals.
 - One email MCP server per API instance; organisations are separated by mailbox label.
 - The copilot's tool loop needs Groq; with only an Anthropic key, the copilot falls back to its command parser.
-- Voice is on mobile only.
-- No Content-Security-Policy header yet; mobile store publishing not set up.
+- Mobile store publishing is not set up, and the mobile app loads its fonts from Google on first start.
 
 ## Contributing
 

@@ -1,3 +1,4 @@
+import { PlanNotice } from "../billing/PlanNotice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
@@ -50,6 +51,7 @@ export default function AutopilotSettings() {
       <PageHeader eyebrow={t("Autopilot")} title={t("Answers drafted,")} accent={t("grounded in what you know.")}>
         {t("The autopilot drafts the reply that resolves a ticket from published knowledge base articles and similar resolved tickets, and shows its sources.")}
       </PageHeader>
+      <PlanNotice feature="autopilot" />
       <Section title={t("Settings")}>
         {settings.isPending ? <div className="skeleton h-40" /> : (
           <form onSubmit={submit} className="space-y-5">

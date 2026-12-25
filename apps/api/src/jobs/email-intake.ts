@@ -92,7 +92,7 @@ async function checkSource(orgId: string, store: IntakeStore, cfg: MailConfig, m
           const m = listedMsg.text ? listedMsg : { ...listedMsg, ...(await mail.read(listedMsg.id)) };
           const body = cleanEmail(m.text);
           // auto-replies are recorded as ignored without spending a model call
-          const v = m.autoReply ? { ...classifyFallback(m, body, catalog), is_request: false } : await classify(m, body, catalog, lang);
+          const v = m.autoReply ? { ...classifyFallback(m, body, catalog), is_request: false } : await classify(m, body, catalog, lang, orgId);
           const status = await store.record(orgId, {
             message_id: m.id, thread_id: m.threadId, from_email: m.from, from_name: m.fromName, subject: m.subject,
             body, // the sender's own words: the model's description never goes on the ticket as theirs
@@ -114,25 +114,14 @@ async function checkSource(orgId: string, store: IntakeStore, cfg: MailConfig, m
   return { cursor, error };
 }
 
-/** One pass over every org with intake enabled; a no-op when no mailbox is configured. */
-export async function runEmailIntake() {
+/** One pass over the workspaces with intake on, the longest unchecked first: when time runs out, the next pass starts with the others. */
+export async function runEmailIntake(deadline = Date.now() + 40_000) {
   if (!mailConfigs().length) return;
-  try {
-    const { data, error } = await admin.from("email_intake_settings").select("org_id").eq("enabled", true);
-    if (error) throw error;
-    for (const { org_id } of data ?? []) {
-      const r = await checkOrg(org_id as string);
-      if (r && (r.created || r.needs_review || r.commented || r.error)) console.info("email-intake", org_id, r);
-    }
-  } catch (e) {
-    console.error("email-intake failed", e instanceof Error ? e.message : e);
+  const { data, error } = await admin.from("email_intake_settings").select("org_id").eq("enabled", true).order("last_checked_at", { ascending: true, nullsFirst: true }).limit(500);
+  if (error) throw new Error(error.message);
+  for (const { org_id } of data ?? []) {
+    if (Date.now() > deadline - 15_000) break;
+    const r = await checkOrg(org_id as string);
+    if (r && (r.created || r.needs_review || r.commented || r.error)) console.info("email-intake", org_id, r);
   }
-}
-
-// shortcut: in-process timer like storage-gc; with several API instances, move it to one scheduled job.
-export function startEmailIntake() {
-  if (!mailConfigs().length) return;
-  const minutes = Math.max(Number(process.env.EMAIL_INTAKE_INTERVAL_MIN) || 5, 1);
-  setTimeout(runEmailIntake, 15_000).unref();
-  setInterval(runEmailIntake, minutes * 60_000).unref();
 }

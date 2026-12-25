@@ -1,297 +1,181 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, Folder, Home, Inbox, Logo, Logout, Menu, Plus, Search, X } from "../../components/icons";
-import { Avatar, PrefsSwitch, Spinner } from "../../components/ui";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Menu as Lines, Plus, Search, X } from "../../components/icons";
+import { ShortcutHelp } from "../../components/ShortcutHelp";
+import { Avatar, IconButton, Kbd, Spinner, Tooltip } from "../../components/ui";
+import { availabilityLabel, roleLabel } from "../../features/admin/kit";
+import { feature as copilot } from "../../features/copilot";
+import { DeletionBanner } from "../../features/lifecycle/DeletionBanner";
 import { FEATURES } from "../../features/registry";
-import { localizeNote } from "../../lib/notes";
-import { getLang, t } from "../../lib/prefs";
-import { ago, ticketRef, useLive } from "../../lib/data";
-import { useMe, useSession } from "../../lib/session";
+import { CreateMenu, TaskDialog, openCreate } from "../../features/shell/Create";
+import { places, settingsPlace, type Place } from "../../features/shell/nav";
+import { Notifications } from "../../features/shell/Notifications";
+import { Palette } from "../../features/shell/Palette";
+import { saveRecent } from "../../features/shell/search";
+import { UserPanel } from "../../features/shell/UserPanel";
+import { WorkspaceSwitcher, useClickOutside } from "../../features/workspaces/Switcher";
+import { useFollowLink } from "../../features/workspaces/lib";
+import { t } from "../../lib/prefs";
+import { useMe } from "../../lib/session";
+import { useShortcuts } from "../../lib/shortcuts";
 import { supabase } from "../../lib/supabase";
-import type { Availability, Notification } from "../../lib/types";
 
-const AVAILABILITY: { id: Availability; label: string; tone: string }[] = [
-  { id: "available", get label() { return t("Available"); }, tone: "#1fa86b" },
-  { id: "busy", get label() { return t("Busy"); }, tone: "#e0a13a" },
-  { id: "away", get label() { return t("Away"); }, tone: "#a0a8b5" },
-];
-
-function useClickOutside(onOut: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onOut();
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onOut();
-    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
-    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
-  }, [onOut]);
-  return ref;
+/** Customers earns its place in the sidebar once somebody wrote in. */
+function useHasCustomers() {
+  const me = useMe();
+  return useQuery({
+    queryKey: ["has-contacts", me.orgId], enabled: me.isStaff, staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("contacts").select("id").eq("org_id", me.orgId).limit(1);
+      if (error) throw error;
+      return data.length > 0;
+    },
+  }).data ?? false;
 }
 
-function Notifications() {
+function UserMenu({ narrow }: { narrow: boolean }) {
   const me = useMe();
-  const qc = useQueryClient();
-  const nav = useNavigate();
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const ref = useClickOutside(() => setOpen(false));
-  const key = ["notifications", me.id];
-  useLive("notifications", [key], `user_id=eq.${me.id}`);
-  const { data = [] } = useQuery({
-    queryKey: key,
-    queryFn: async () => {
-      const { data, error } = await supabase.from("notifications").select("*").eq("user_id", me.id).order("created_at", { ascending: false }).limit(30);
-      if (error) throw error;
-      return data as Notification[];
-    },
-  });
-  const unread = data.filter((n) => !n.read_at).length;
-  const markAll = useMutation({
-    mutationFn: async () => { await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("user_id", me.id).is("read_at", null); },
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  });
-  const openOne = async (n: Notification) => {
-    setOpen(false);
-    if (!n.read_at) await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", n.id);
-    qc.invalidateQueries({ queryKey: key });
-    if (n.entity_type === "ticket") nav(`/app/tickets/${n.entity_id}`);
-    if (n.entity_type === "project") nav(`/app/projects/${n.entity_id}`);
-    if (n.entity_type === "timesheet") nav(n.type === "timesheet_submitted" ? "/app/time?tab=team" : "/app/time");
-    if (n.entity_type === "leave") nav("/app/time?tab=leave");
-    if (n.entity_type === "task") nav(`/app/my-work?task=${n.entity_id}`);
-    if (n.entity_type === "email") nav("/app/email");
-  };
   return (
-    <div className="relative" ref={ref}>
-      <button className="btn btn-quiet btn-sm relative !px-2" onClick={() => setOpen(!open)} aria-label={t("Notifications, {n} unread", { n: unread })} aria-expanded={open}>
-        <Bell size={17} />
-        {unread > 0 && <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-rose px-1 text-[9.5px] font-semibold text-white tabular">{unread > 9 ? "9+" : unread}</span>}
-      </button>
+    <div className="relative" ref={ref} onKeyDown={(e) => { if (e.key === "Escape" && open) button.current?.focus(); }}
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(380px,calc(100vw-24px))] animate-rise overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_24px_60px_-24px_rgb(14_26_43/.45)]">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <p className="text-sm font-medium">{t("Notifications")}</p>
-            {unread > 0 && <button className="text-[12px] text-mute hover:text-fg" onClick={() => markAll.mutate()}>{t("Mark all as read")}</button>}
-          </div>
-          <ul className="max-h-[60vh] overflow-y-auto">
-            {data.length === 0 && <li className="px-4 py-10 text-center text-sm text-mute">{t("You're all caught up.")}</li>}
-            {data.map((n) => (
-              <li key={n.id}>
-                <button onClick={() => openOne(n)} className="flex w-full gap-3 border-b border-line px-4 py-3 text-left hover:bg-fg/[.03]">
-                  <span className={clsx("mt-1.5 size-1.5 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-ink")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13.5px]">{localizeNote(n.title)}</span>
-                    {n.body && <span className="block truncate text-[12px] text-mute">{localizeNote(n.body)}</span>}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-dim">{ago(n.created_at)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        <div role="group" aria-label={t("Your menu")} className="absolute bottom-full left-0 z-50 mb-2 w-80 animate-pop rounded-xl border border-line-strong bg-raised p-2 shadow-menu">
+          <UserPanel onDone={() => setOpen(false)} />
         </div>
       )}
+      <button ref={button} type="button" aria-expanded={open} aria-label={t("Your menu")} title={narrow ? me.full_name : undefined} onClick={() => setOpen(!open)}
+        className={clsx("flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-fg/[.05]", narrow && "justify-center")}>
+        <Avatar name={me.full_name} color={me.avatar_color} size={28} />
+        {!narrow && <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium">{me.full_name}</span>
+          <span className="block truncate text-small text-mute">{me.isStaff ? availabilityLabel(me.membership.availability) : roleLabel(me.role)}</span>
+        </span>}
+      </button>
     </div>
   );
 }
 
-function AvailabilityPicker() {
-  const me = useMe();
-  const qc = useQueryClient();
-  const [pending, setPending] = useState<Availability | null>(null);
-  const value = pending ?? me.membership.availability;
-  const set = useMutation({
-    mutationFn: async (v: Availability) => {
-      const { error } = await supabase.rpc("set_availability", { p_org: me.orgId, p_value: v });
-      if (error) throw error;
-    },
-    onMutate: (v) => setPending(v),
-    onSettled: async () => {
-      await Promise.all([qc.invalidateQueries({ queryKey: ["me"] }), qc.invalidateQueries({ queryKey: ["people"] })]);
-      setPending(null); // show the server's value again: the new one, or the old one if the save failed
-    },
-  });
-  if (!me.isStaff) return null;
-  return (
-    <div className="flex rounded-lg border border-line p-0.5" role="radiogroup" aria-label={t("Your availability")}>
-      {AVAILABILITY.map((a) => (
-        <button key={a.id} role="radio" aria-checked={value === a.id} onClick={() => set.mutate(a.id)} title={a.label}
-          className={clsx("flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] transition-colors", value === a.id ? "bg-fg/[.08] text-fg" : "text-mute hover:text-fg")}>
-          <span className="size-1.5 rounded-full" style={{ background: a.tone }} />
-          {/* below sm only the current status shows its word; the others are dots with a tooltip */}
-          <span className={value === a.id ? "" : "sr-only sm:not-sr-only"}>{a.label}</span>
-        </button>
-      ))}
-    </div>
+function PlaceLink({ place, on, narrow, big }: { place: Place; on: boolean; narrow?: boolean; big?: boolean }) {
+  const link = (
+    <Link to={place.to} aria-current={on ? "page" : undefined} aria-label={narrow ? place.label : undefined}
+      className={clsx("flex items-center gap-2.5 rounded-lg text-body", big ? "min-h-11 px-3" : "h-8 px-2.5", narrow && "justify-center",
+        on ? "bg-fg/[.08] font-semibold text-fg" : "text-mute hover:bg-fg/[.05] hover:text-fg")}>
+      <span aria-hidden className="grid size-4 shrink-0 place-items-center">{place.icon}</span>{!narrow && <span className="truncate">{place.label}</span>}
+    </Link>
   );
+  return narrow ? <Tooltip label={place.label} keys={place.keys}>{link}</Tooltip> : link;
 }
 
-function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const me = useMe();
-  const nav = useNavigate();
-  const [q, setQ] = useState("");
-  const [active, setActive] = useState(0);
-  const { data: tickets = [], isFetching } = useQuery({
-    queryKey: ["palette", q],
-    enabled: open && q.trim().length > 1,
-    queryFn: async () => {
-      const n = Number(q.replace(/\D/g, ""));
-      let query = supabase.from("tickets").select("id, number, title, status").eq("org_id", me.orgId).limit(6);
-      query = n ? query.or(`number.eq.${n},title.ilike.%${q.replace(/[%,()]/g, "")}%`) : query.ilike("title", `%${q.replace(/[%,()]/g, "")}%`);
-      const { data } = await query;
-      return data ?? [];
-    },
-  });
-  const { data: found = [] } = useQuery({
-    queryKey: ["palette-features", q, getLang()],
-    enabled: open && q.trim().length > 1,
-    queryFn: async () => (await Promise.all(FEATURES.filter((f) => f.search).map((f) =>
-      f.search!(me.orgId, q.trim(), getLang()).catch(() => [])))).flat(),
-  });
-  const pages = [
-    { label: t("Overview"), to: "/app" }, { label: t("Tickets"), to: "/app/tickets" }, { label: t("New ticket"), to: "/app/tickets/new" },
-    { label: t("Board"), to: "/app/board" }, { label: t("Projects"), to: "/app/projects" }, { label: t("New project"), to: "/app/projects/new" },
-    ...FEATURES.flatMap((f) => f.commands ?? []).filter((c) => !c.show || c.show(me)).map((c) => ({ label: c.label(), to: c.to })),
-  ].filter((p) => p.label.toLowerCase().includes(q.toLowerCase()));
-  const items = [...pages.map((p) => ({ key: p.to, label: p.label, hint: t("Go to"), to: p.to })),
-    ...tickets.map((t) => ({ key: t.id, label: t.title, hint: ticketRef(t.number), to: `/app/tickets/${t.id}` })),
-    ...found.map((r) => ({ key: r.to, label: r.label, hint: r.hint, to: r.to }))];
-
-  useEffect(() => {
-    if (!open) return;
-    setQ(""); setActive(0);
-  }, [open]);
-  useEffect(() => setActive(0), [q]);
-  if (!open) return null;
-  const go = (to: string) => { onClose(); nav(to); };
-  return (
-    <div className="fixed inset-0 z-[80] grid place-items-start bg-navy/40 px-4 pt-[14vh] backdrop-blur-sm" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t("Command palette")} className="mx-auto w-full max-w-[560px] animate-rise overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_40px_100px_-30px_rgb(14_26_43/.55)]" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-line px-4">
-          <Search size={16} className="text-mute" />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Jump to a page or search tickets…")} aria-label={t("Search")}
-            className="h-14 flex-1 bg-transparent text-[15px] outline-none placeholder:text-dim"
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(items.length - 1, a + 1)); }
-              if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
-              if (e.key === "Enter" && items[active]) go(items[active].to);
-              if (e.key === "Escape") onClose();
-              if (e.key === "Tab") e.preventDefault(); // the input is the only stop; arrows move through results
-            }} />
-          {isFetching && <Spinner />}
-        </div>
-        <ul className="max-h-[50vh] overflow-y-auto p-2">
-          {items.length === 0 && <li className="px-3 py-8 text-center text-sm text-mute">{t("Nothing matches “{q}”.", { q })}</li>}
-          {items.map((it, i) => (
-            <li key={it.key}>
-              <button onMouseEnter={() => setActive(i)} onClick={() => go(it.to)} className={clsx("flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-[14px]", i === active && "bg-fg/[.06]")}>
-                <span className="truncate">{it.label}</span><span className="ml-4 shrink-0 font-mono text-[11px] text-dim">{it.hint}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
+const stored = () => { try { return localStorage.getItem("pf-sidebar") === "narrow"; } catch { return false; } };
 
 export default function Layout() {
   const me = useMe();
-  const { signOut } = useSession();
   const loc = useLocation();
+  const nav = useNavigate();
+  const switching = useFollowLink();
+  const customers = useHasCustomers();
   const [palette, setPalette] = useState(false);
-  const opener = useRef<HTMLElement | null>(null);
-  // the mobile drawer is a modal <dialog>: the page behind goes inert (focus stays inside), Escape closes it
-  const drawer = useRef<HTMLDialogElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  // remember who opened the palette before autoFocus moves focus, and give focus back when it closes.
-  // Close the drawer first, or the palette would open inert behind it.
-  const openPalette = () => { drawer.current?.close(); opener.current = document.activeElement as HTMLElement | null; setPalette(true); };
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !palette) opener.current?.focus();
-    wasOpen.current = palette;
-  }, [palette]);
-  const [mobileNav, setMobileNav] = useState(false);
-  useEffect(() => setMobileNav(false), [loc.pathname]);
-  useEffect(() => {
-    const d = drawer.current;
-    if (mobileNav && !d?.open) d?.showModal();
-    else if (!mobileNav && d?.open) d.close();
-  }, [mobileNav]);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (wasOpen.current) setPalette(false); else openPalette(); } };
-    addEventListener("keydown", k);
-    return () => removeEventListener("keydown", k);
-  }, []);
+  const [task, setTask] = useState(false);
+  const [narrow, setNarrow] = useState(stored);
+  const fold = () => { try { localStorage.setItem("pf-sidebar", narrow ? "wide" : "narrow"); } catch { /* private mode */ } setNarrow(!narrow); };
 
-  const core = [
-    { to: "/app", label: () => t("Overview"), icon: <Home size={16} />, end: true, order: 10 },
-    { to: "/app/tickets", label: () => (me.isStaff ? t("Tickets") : t("My requests")), icon: <Inbox size={16} />, order: 20 },
-    { to: "/app/projects", label: () => t("Projects"), icon: <Folder size={16} />, order: 40 },
-  ];
-  const all = [...core, ...FEATURES.flatMap((f) => f.nav ?? []).filter((n) => !n.show || n.show(me))].sort((a, b) => a.order - b.order);
-  const links = all.filter((l) => !("section" in l) || l.section !== "admin");
-  const adminLinks = all.filter((l) => "section" in l && l.section === "admin");
-  const navLink = (l: (typeof all)[number]) => (
-    <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) => clsx(
-      "flex items-center gap-3 rounded-[10px] px-3 py-2 text-[14.5px] transition-colors",
-      isActive ? "bg-ink font-medium text-on-ink" : "text-mute hover:bg-fg/[.05] hover:text-fg")}>
-      {l.icon}{l.label()}
-    </NavLink>
+  // the phone's "More" sheet is a modal <dialog>: the page behind goes inert, Escape closes it, focus returns to its button
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [loc.pathname, loc.search]);
+  useEffect(() => {
+    const d = sheet.current;
+    if (more && !d?.open) d?.showModal();
+    else if (!more && d?.open) d.close();
+  }, [more]);
+  useEffect(() => saveRecent(me.orgId, loc.pathname, loc.search), [me.orgId, loc.pathname, loc.search]);
+
+  const main = places(me, customers), settings = settingsPlace(), all = [...main, settings];
+  const here = all.find((p) => p.lit.test(loc.pathname));
+  useShortcuts([
+    { keys: "mod+k", label: t("Search and commands"), run: () => setPalette(true) },
+    { keys: "/", label: t("Search"), run: () => setPalette(true) },
+    { keys: "c", label: t("Create"), run: openCreate },
+    { keys: "[", label: t("Fold or unfold the sidebar"), run: fold },
+    ...all.map((p) => ({ keys: p.keys, label: t("Go to {x}", { x: p.label }), run: () => nav(p.to) })),
+  ]);
+
+  const tab = "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-micro font-medium";
+  const tabLink = (p: Place) => (
+    <Link key={p.to} to={p.to} aria-current={here === p ? "page" : undefined} className={clsx(tab, here === p ? "text-fg" : "text-mute")}>
+      <span aria-hidden className={clsx("grid h-7 w-12 place-items-center rounded-full", here === p && "bg-fg/[.08]")}>{p.icon}</span><span className="max-w-full truncate px-0.5">{p.brief ?? p.label}</span>
+    </Link>
   );
+  const [home, tickets, tasks, ...rest] = main;
+  const inMore = [...rest, settings];
 
-  const sidebar = (
-    <div className="flex h-full flex-col p-4">
-      <Link to="/app" className="mb-7 flex items-center gap-2 px-2 pt-1 text-[16px] font-semibold tracking-[-0.03em]"><Logo size={22} />ProjectFlow</Link>
-      <Link to="/app/tickets/new" className="btn btn-ghost mb-6 w-full"><Plus size={15} /> {t("New request")}</Link>
-      <nav aria-label={t("Main")} className="-mr-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-2">
-        {links.map(navLink)}
-        {adminLinks.length > 0 && <p className="eyebrow px-3 pb-1 pt-5">{t("Workspace")}</p>}
-        {adminLinks.map(navLink)}
-      </nav>
-      <button onClick={openPalette} className="mt-6 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[12.5px] text-mute hover:border-line-strong hover:text-fg">
-        <Search size={14} /> {t("Search")} <kbd className="ml-auto rounded border border-line px-1.5 font-mono text-[10px]">⌘K</kbd>
-      </button>
-      <div className="mt-4 space-y-3 border-t border-line pt-4">
-        <PrefsSwitch className="px-1" />
-        <div className="flex items-center gap-3 px-1">
-          <Avatar name={me.full_name} color={me.avatar_color} size={32} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{me.full_name}</p>
-            <p className="truncate text-[11.5px] capitalize text-mute">{t(me.role)} · {me.orgName}</p>
-          </div>
-          <button className="btn btn-quiet btn-sm !px-2" onClick={signOut} aria-label={t("Sign out")} title={t("Sign out")}><Logout size={15} /></button>
-        </div>
-      </div>
-    </div>
-  );
-
+  const loading = <div className="grid min-h-[60vh] place-items-center text-mute"><Spinner size={18} /></div>;
   return (
-    <div className="min-h-[100svh] bg-paper lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-[100svh] border-r border-line bg-paper lg:block">{sidebar}</aside>
-      <dialog ref={drawer} id="mobile-nav" aria-label={t("Main")} onClose={() => { setMobileNav(false); if (document.activeElement === document.body) menuButton.current?.focus(); }}
-        // a click on the backdrop lands on the dialog itself, outside its box
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX > r.right || e.clientY > r.bottom) setMobileNav(false); }}
-        className="fixed inset-y-0 left-0 m-0 h-full max-h-none w-[272px] max-w-none animate-rise border-r border-line bg-paper p-0 text-fg backdrop:bg-navy/40 backdrop:backdrop-blur-sm">
-        {mobileNav && <>
-          {sidebar}
-          <button className="btn btn-quiet btn-sm absolute right-3 top-4 !px-2" onClick={() => setMobileNav(false)} aria-label={t("Close navigation")}><X /></button>
-        </>}
-      </dialog>
-      <div className="min-w-0">
-        <div className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-paper/90 px-4 backdrop-blur-xl md:px-8">
-          <button ref={menuButton} className="btn btn-quiet btn-sm !px-2 lg:hidden" onClick={() => setMobileNav(true)} aria-label={t("Open navigation")}
-            aria-haspopup="dialog" aria-expanded={mobileNav} aria-controls="mobile-nav"><Menu size={18} /></button>
-          <span className="hidden min-w-0 truncate text-[12.5px] text-dim sm:inline">{me.orgName}</span>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
-            {FEATURES.flatMap((f) => f.topbar ?? []).map((W, i) => <W key={i} />)}
-            <AvailabilityPicker />
+    // the bar at the bottom of phones: what floats or sticks to the bottom of a page keeps clear of it through --bottombar
+    <div className={clsx("min-h-[100svh] bg-paper [--bottombar:calc(3.5rem+env(safe-area-inset-bottom))] [--spacing-topbar:3rem] lg:grid lg:[--bottombar:0px]",
+      narrow ? "lg:grid-cols-[56px_minmax(0,1fr)]" : "lg:grid-cols-[224px_minmax(0,1fr)]")}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[100] focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-on-ink">{t("Skip to content")}</a>
+      <aside className="sticky top-0 z-50 hidden h-[100svh] flex-col border-r border-line bg-paper p-2 lg:flex">
+        {/* folded: the switcher keeps only its tile */}
+        <div className={clsx(narrow && "[&>div>button]:justify-center [&>div>button]:border-0 [&>div>button]:bg-transparent [&>div>button]:px-0 [&>div>button>:not(:first-child)]:hidden")}><WorkspaceSwitcher /></div>
+        <nav aria-label={t("Main")} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">{main.map((p) => <PlaceLink key={p.to} place={p} on={here === p} narrow={narrow} />)}</nav>
+        <div className="space-y-1 border-t border-line pt-2"><PlaceLink place={settings} on={here === settings} narrow={narrow} /><UserMenu narrow={narrow} /></div>
+      </aside>
+
+      <div className="min-w-0 pb-[var(--bottombar)]">
+        <header className="sticky top-0 z-40 flex h-topbar items-center gap-1 border-b border-line bg-paper px-2 lg:px-3">
+          <span className="hidden lg:contents">
+            <IconButton label={narrow ? t("Unfold the sidebar") : t("Fold the sidebar")} keys="[" onClick={fold}>
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
+            </IconButton>
+          </span>
+          {here && <Link to={here.to} className="min-w-12 truncate rounded-md px-2 text-body font-medium text-mute hover:text-fg">{here.label}</Link>}
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            <div className="flex min-w-0 items-center gap-2 overflow-x-auto px-1 [scrollbar-width:none]">
+              {FEATURES.filter((f) => f !== copilot).flatMap((f) => f.topbar ?? []).map((W, i) => <W key={i} />)}
+            </div>
+            <button type="button" onClick={() => setPalette(true)} className="hidden h-8 w-56 items-center gap-2 rounded-lg border border-line-strong bg-surface px-2.5 text-body text-mute hover:text-fg md:flex">
+              <Search size={14} />{t("Search")}<span className="ml-auto" aria-hidden><Kbd keys="mod+k" /></span>
+            </button>
+            <span className="contents md:hidden"><IconButton label={t("Search")} onClick={() => setPalette(true)}><Search size={17} /></IconButton></span>
+            <span className="hidden px-1 lg:block"><CreateMenu onTask={() => setTask(true)} align="end" className="btn btn-solid" button={<><Plus size={15} />{t("Create")}</>} /></span>
+            {copilot.topbar!.map((W, i) => <W key={i} />)}
             <Notifications />
           </div>
-        </div>
-        <main><Outlet /></main>
+        </header>
+        <DeletionBanner />
+        <main id="main" tabIndex={-1} className="outline-none">{/* the boundary keeps the sidebar and its shortcuts while a page loads for the first time */}
+          {switching ? loading : <Suspense fallback={loading}><Outlet /></Suspense>}</main>
       </div>
-      <CommandPalette open={palette} onClose={() => setPalette(false)} />
+
+      <nav aria-label={t("Main")} className="fixed inset-x-0 bottom-0 z-40 flex h-[var(--bottombar)] border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] lg:hidden">
+        {tabLink(home!)}{tabLink(tickets!)}
+        <CreateMenu onTask={() => setTask(true)} className={clsx(tab, "text-mute")}
+          button={<><span aria-hidden className="grid h-7 w-12 place-items-center rounded-full bg-ink text-on-ink"><Plus size={16} /></span>{t("Create")}</>} />
+        {tabLink(tasks!)}
+        <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" aria-expanded={more} className={clsx(tab, here && inMore.includes(here) ? "text-fg" : "text-mute")}>
+          <span aria-hidden className={clsx("grid h-7 w-12 place-items-center rounded-full", here && inMore.includes(here) && "bg-fg/[.08]")}><Lines size={16} /></span>{t("More")}
+        </button>
+      </nav>
+      <dialog ref={sheet} aria-label={t("More")} onClose={() => setMore(false)} onClick={(e) => { if (e.target === e.currentTarget) setMore(false); }}
+        className="mx-0 mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-xl border-t border-line-strong bg-raised p-0 text-fg backdrop:bg-[rgb(10_17_28/.45)] open:animate-rise lg:hidden">
+        {more && (
+          <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><WorkspaceSwitcher /></div><IconButton label={t("Close")} onClick={() => setMore(false)}><X size={16} /></IconButton></div>
+            <nav aria-label={t("More")} className="grid grid-cols-2 gap-1 border-b border-line pb-3">{inMore.map((p) => <PlaceLink key={p.to} place={p} on={here === p} big />)}</nav>
+            <div className="pt-3"><UserPanel onDone={() => setMore(false)} /></div>
+          </div>
+        )}
+      </dialog>
+
+      <Palette open={palette} onClose={() => setPalette(false)} onTask={() => setTask(true)} customers={customers} />
+      <TaskDialog open={task} onClose={() => setTask(false)} />
+      <ShortcutHelp />
     </div>
   );
 }

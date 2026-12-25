@@ -121,6 +121,40 @@ describe("autopilot_auto_send", () => {
     expect(await count(tx, `select 1 from public.ticket_comments where automation = 'Autopilot' and ticket_id = $1`, [ticket.id])).toBe(1);
   }));
 
+  it("leaves the draft to a person while the contact has not proved their address", () => asMany(async (tx) => {
+    await tx.query(`select set_config('pf.system', 'on', true)`);
+    const c = await one<{ id: string }>(tx, `insert into public.contacts (org_id, email) values ($1, 'stranger@client.test') returning id`, [ORG]);
+    const t = await one<{ id: string }>(tx, `insert into public.tickets (org_id, title, contact_id) values ($1, 'Hello', $2) returning id`, [ORG, c.id]);
+    const run = await one<{ id: string }>(tx, `insert into public.autopilot_runs (ticket_id, org_id, draft, sources, confidence, engine) values ($1, $2, 'Draft', '[]', 0.9, 'ai') returning id`, [t.id, ORG]);
+    const send = async () => {
+      await tx.query(`select set_config('request.jwt.claims', '{"role":"service_role"}', true)`); await tx.exec("set local role service_role");
+      const r = (await one<{ c: string | null }>(tx, `select public.autopilot_auto_send($1, $2) c`, [run.id, KARIM])).c;
+      await tx.exec("reset role"); return r;
+    };
+    expect(await send()).toBeNull();
+    expect(await one(tx, `select outcome from public.autopilot_runs where id = $1`, [run.id])).toEqual({ outcome: "drafted" });
+    await tx.query(`update public.contacts set verified_at = now() where id = $1`, [c.id]);
+    expect(await send()).toBeTruthy();
+  }));
+
+  it("takes one ticket per workspace in turn, once each, for the server only", () => asMany(async (tx, become) => {
+    await secondOrg(tx);
+    await tx.query(`insert into public.autopilot_settings (org_id, mode, min_confidence) values ($1, 'auto_reply', 0.8), ($2, 'auto_reply', 0.8)`, [ORG, OTHER]);
+    await tx.query(`update public.tickets set first_response_at = now()`);
+    await tx.query(`select set_config('pf.system', 'on', true)`);
+    await tx.query(`insert into public.tickets (org_id, title, requester_id, status, created_at) select $1, 'Flood ' || n, $2, 'queued', now() - interval '1 hour' from generate_series(1, 130) n`, [ORG, ALICE]);
+    await tx.query(`insert into public.tickets (org_id, title, requester_id, status) values ($1, 'Only one', $2, 'queued')`, [OTHER, BOB]);
+    await become(LEILA);
+    expect(await attempt(tx, `select * from public.autopilot_due(10)`)).toMatch(/permission denied/);
+    await tx.exec("reset role"); await tx.query(`select set_config('request.jwt.claims', '{"role":"service_role"}', true)`); await tx.exec("set local role service_role");
+    const due = async (n: number) => (await tx.query<{ id: string; org_id: string }>(`select id, org_id from public.autopilot_due($1)`, [n])).rows;
+    expect((await due(2)).map((r) => r.org_id).sort()).toEqual([ORG, OTHER].sort());
+    const all = await due(500);
+    expect(all.filter((r) => r.org_id === ORG)).toHaveLength(100);
+    await tx.query(`insert into public.autopilot_runs (ticket_id, org_id, outcome, confidence, engine) values ($1, $2, 'none', 0, 'ai')`, [all[0]!.id, all[0]!.org_id]);
+    expect((await due(500)).map((r) => r.id)).not.toContain(all[0]!.id);
+  }));
+
   it("is not callable by anonymous visitors", async () => {
     const r = await asRole("anon", null, (tx) => tx.query(`select public.autopilot_auto_send(gen_random_uuid(), gen_random_uuid())`).then(() => "ok", (e: Error) => e.message));
     expect(r).toMatch(/permission denied/);

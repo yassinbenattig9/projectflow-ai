@@ -5,7 +5,8 @@ import { ago, ticketRef, usePeople } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { useMine, type MyApproval } from "./data";
-import { DecisionForm, StateTag } from "./Panel";
+import { requesterName } from "../contacts/name";
+import { DecisionForm, MoveApproval, StateTag } from "./Panel";
 
 export default function MyApprovals() {
   const me = useMe();
@@ -29,7 +30,7 @@ export default function MyApprovals() {
             </Link>
             <p className="text-[13px] text-mute">
               {t("Approval asked by {name}", { name: who(a.requested_by) })}
-              {tk && <> · {t("Opened by {name}", { name: who(tk.requester_id) })}</>} · {t("Step {n}", { n: a.step })} · {ago(a.decided_at ?? a.requested_at)}
+              {tk && <> · {t("Opened by {name}", { name: requesterName(tk, people) })}</>} · {t("Step {n}", { n: a.step })} · {ago(a.decided_at ?? a.requested_at)}
             </p>
             {a.comment && <p className="mt-1 text-[13.5px] text-fg/80">“{a.comment}”</p>}
           </div>
@@ -53,6 +54,7 @@ export default function MyApprovals() {
               </div>
             )}
             <DecisionForm a={a} />
+            <MoveApproval a={a} ticket={tk} chain={tk.ticket_approvals} />
           </div>
         )}
       </li>

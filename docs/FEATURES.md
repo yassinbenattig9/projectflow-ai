@@ -56,6 +56,9 @@ Personas (org `ORG`, password-less in tests): ALICE requester, KARIM agent, SARA
 - Every user-visible string goes through `t("English text", { vars })` from `lib/prefs`, with its French in your `fr.ts`. The i18n test fails on a missing translation or mismatched `{placeholders}`. Don't name a variable `t`. Dates: `toLocaleDateString(locale(), ...)`.
 - Accessibility: real buttons and labels, `aria-label` on icon buttons, keyboard reachable, visible focus, dialogs trap and restore focus, no information by colour alone.
 - Works at 375px wide (no page-level horizontal scroll; wide tables scroll inside `overflow-x-auto`).
+- Loading, empty and error states: `DataState` or `QueryError` with a retry. Never show "nothing here" when a request failed. Ask before something hard to undo with `useConfirm()`, never `window.confirm`.
+- One filter in a list bar is `<FilterMenu>`. A word that needs two French translations takes a context after `##`: `t("Any##filter")`.
+- French loads on demand (`loadFrench()` in `lib/prefs`), so read translations when rendering, not at module level.
 - Lazy-load pages: `const X = lazy(() => import("./X"))` in your index.tsx.
 
 ## API conventions

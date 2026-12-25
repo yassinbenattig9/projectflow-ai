@@ -1,13 +1,17 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
+import { previewSite, site } from "./scripts/site";
 
 // error reports carry the deployed commit (Vercel sets this at build time)
 process.env.VITE_RELEASE ??= process.env.VERCEL_GIT_COMMIT_SHA ?? "dev";
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
+export default defineConfig(({ command, mode }) => {
+  // the demo seats' password never reaches a bundle that talks to a real database, whatever the env files say
+  if (command === "build" && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(loadEnv(mode, process.cwd(), "VITE_").VITE_SUPABASE_URL ?? "")) process.env.VITE_DEMO_PASSWORD = "";
+  return {
+  plugins: [react(), tailwindcss(), site(), previewSite()],
   server: { port: 5173 },
   build: {
     rolldownOptions: {
@@ -25,5 +29,6 @@ export default defineConfig({
       },
     },
   },
-  test: { include: ["src/**/*.test.{ts,tsx}"], env: { VITE_SUPABASE_URL: "http://localhost:54321", VITE_SUPABASE_ANON_KEY: "test-anon-key" } },
+  test: { setupFiles: "src/test-setup.ts", include: ["src/**/*.test.{ts,tsx}"], env: { VITE_SUPABASE_URL: "http://localhost:54321", VITE_SUPABASE_ANON_KEY: "test-anon-key" } },
+};
 });

@@ -298,3 +298,46 @@ describe("notifications and audit", () => {
     ]);
   });
 });
+
+describe("separation of duties", () => {
+  it("nobody approves what they asked for, whichever way they try", () => asMany(async (tx, become) => {
+    const t = await ticket(tx, become);
+    expect(await attempt(tx, `select public.request_approval($1, $2::uuid[])`, [t, arr(SAMI, KARIM)])).toMatch(/cannot name yourself/);
+    const [a] = await request(tx, t, [SAMI]);
+    await become(SAMI);
+    expect(await attempt(tx, `select public.reassign_approval($1, $2)`, [a!.id, KARIM])).toMatch(/asked for an approval cannot give it/);
+    await become(LEILA);
+    expect(await attempt(tx, `select public.reassign_approval($1, $2)`, [a!.id, LEILA])).toMatch(/yourself|cannot/);
+    // even a row that got there some other way
+    await tx.exec("reset role"); await tx.exec("alter table public.ticket_approvals disable trigger user");
+    await tx.query(`update public.ticket_approvals set approver_id = requested_by where id = $1`, [a!.id]);
+    await tx.exec("alter table public.ticket_approvals enable trigger user");
+    await become(KARIM);
+    expect(await decide(tx, a!.id, true)).toMatch(/cannot approve your own request/);
+  }));
+
+  it("whoever works on the ticket can't withdraw an approval; another requester or a manager can", () => asMany(async (tx, become) => {
+    const t = await ticket(tx, become);
+    const [a] = await request(tx, t, [SAMI]);
+    expect(await attempt(tx, `select public.withdraw_approval($1)`, [a!.id])).toMatch(/you work on this ticket/);
+    await become(LEILA); expect(await attempt(tx, `select public.withdraw_approval($1)`, [a!.id])).toBe("ok");
+    await become(SARAH);
+    const [b] = await request(tx, t, [SAMI]);
+    expect(await attempt(tx, `select public.withdraw_approval($1)`, [b!.id])).toBe("ok");
+  }));
+
+  it("after a rejection a manager has to be among the approvers, and stay there", () => asMany(async (tx, become) => {
+    const t = await ticket(tx, become);
+    const [a] = await request(tx, t, [LEILA]);
+    await become(LEILA); expect(await decide(tx, a!.id, false, "No budget")).toBe("ok");
+    await become(SARAH);
+    expect(await attempt(tx, `select public.request_approval($1, $2::uuid[])`, [t, arr(SAMI)])).toMatch(/name at least one manager/);
+    const again = await request(tx, t, [SAMI, NADIA]);
+    const lead = again.find((x) => x.approver_id === NADIA)!;
+    expect(await attempt(tx, `select public.withdraw_approval($1)`, [lead.id])).toMatch(/only a manager can withdraw/);
+    await become(SAMI); expect(await decide(tx, again.find((x) => x.approver_id === SAMI)!.id, true)).toBe("ok");
+    await become(KARIM); expect(await moveTo(tx, t, "in_progress")).toMatch(/approval/);
+    await become(NADIA); expect(await decide(tx, lead.id, true)).toBe("ok");
+    await become(KARIM); expect(await moveTo(tx, t, "in_progress")).toBe("ok");
+  }));
+});

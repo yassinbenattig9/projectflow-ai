@@ -5,6 +5,7 @@ import type { TicketStatus } from "../../lib/types";
 import type { Gate } from "./lib";
 import { useToast } from "../../components/ui";
 import { t } from "../../lib/prefs";
+import { TICKET_CONTACT, type ContactName } from "../contacts/name";
 
 export type Decision = "pending" | "approved" | "rejected";
 export interface Approval {
@@ -15,7 +16,7 @@ export interface Approval {
 }
 export interface MyApproval extends Approval {
   tickets: {
-    number: number; title: string; description: string; status: TicketStatus; requester_id: string;
+    number: number; title: string; description: string; status: TicketStatus; requester_id: string | null; assignee_id: string | null; released_by: string | null; contacts: ContactName | null;
     ticket_approvals: Pick<Approval, "id" | "step" | "approver_id" | "decision" | "comment" | "decided_at">[];
   } | null;
 }
@@ -33,11 +34,11 @@ export function useChain(ticketId: string, enabled = true) {
     queryFn: async () => {
       const [chain, tk] = await Promise.all([
         supabase.from("ticket_approvals").select(COLS).eq("ticket_id", ticketId).order("step").order("requested_at"),
-        supabase.from("tickets").select("status, requester_id, approval_gate").eq("id", ticketId).maybeSingle(),
+        supabase.from("tickets").select(`status, requester_id, assignee_id, released_by, approval_gate, ${TICKET_CONTACT}`).eq("id", ticketId).maybeSingle(),
       ]);
       if (chain.error) throw chain.error;
       if (tk.error) throw tk.error;
-      return { chain: chain.data as Approval[], ticket: tk.data as { status: TicketStatus; requester_id: string; approval_gate: Gate } | null };
+      return { chain: chain.data as Approval[], ticket: tk.data as unknown as { status: TicketStatus; requester_id: string | null; assignee_id: string | null; released_by: string | null; approval_gate: Gate; contacts: ContactName | null } | null };
     },
   });
 }
@@ -49,7 +50,7 @@ export function useMine(me: { id: string; orgId: string }) {
     queryKey: ["approvals", "mine", me.id, me.orgId],
     queryFn: async () => {
       const { data, error } = await supabase.from("ticket_approvals")
-        .select(`${COLS}, tickets(number, title, description, status, requester_id, ticket_approvals(id, step, approver_id, decision, comment, decided_at))`)
+        .select(`${COLS}, tickets(number, title, description, status, requester_id, assignee_id, released_by, ${TICKET_CONTACT}, ticket_approvals(id, step, approver_id, decision, comment, decided_at))`)
         .eq("org_id", me.orgId).eq("approver_id", me.id).order("requested_at", { ascending: false }).limit(200);
       if (error) throw error;
       return data as unknown as MyApproval[];
@@ -99,6 +100,21 @@ export function useDecide(onDone: () => void) {
       onDone();
       void qc.invalidateQueries({ queryKey: ["approvals"] }); // the rejection comment reaches the ticket page over realtime
     },
+    onError: (e) => toast(errorText(e), "bad"),
+  });
+}
+
+/** Pass an approval on (`to`), or withdraw it (`to` null). Who may: reassign_approval() and withdraw_approval() in Postgres. */
+export function useMove(onDone: () => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async (v: { id: string; to: string | null }) => {
+      const { error } = v.to ? await supabase.rpc("reassign_approval", { p_id: v.id, p_to: v.to }) : await supabase.rpc("withdraw_approval", { p_id: v.id });
+      if (error) throw error;
+      return v.to;
+    },
+    onSuccess: (to) => { toast(to ? t("Approval passed on") : t("Approval withdrawn")); onDone(); void qc.invalidateQueries({ queryKey: ["approvals"] }); },
     onError: (e) => toast(errorText(e), "bad"),
   });
 }

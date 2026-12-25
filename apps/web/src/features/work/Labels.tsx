@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useState } from "react";
 import { Check, Plus } from "../../components/icons";
-import { useToast } from "../../components/ui";
+import { useConfirm, useToast } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import { errorText, supabase } from "../../lib/supabase";
 import { LABEL_COLOR_NAMES, LABEL_COLORS, useLabels, type Label, type LabelColor } from "./data";
@@ -54,6 +54,7 @@ function EditRow({ label, orgId, onDone }: { label: Label; orgId: string; onDone
   const [name, setName] = useState(label.name);
   const [color, setColor] = useState<LabelColor>(label.color);
   const { update, remove } = useLabelMutations(orgId);
+  const [confirm, dialog] = useConfirm();
   return (
     <form className="space-y-2 rounded-lg bg-fg/[.04] p-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) update.mutate({ id: label.id, name: name.trim(), color }, { onSuccess: onDone }); }}>
       <input data-autofocus autoFocus className="field !py-1.5 text-[13px]" aria-label={t("Label name")} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
@@ -62,10 +63,11 @@ function EditRow({ label, orgId, onDone }: { label: Label; orgId: string; onDone
         <button className="btn btn-solid btn-sm" disabled={!name.trim() || update.isPending}>{t("Save")}</button>
         <button type="button" className="btn btn-quiet btn-sm" onClick={onDone}>{t("Cancel")}</button>
         <button type="button" className="btn btn-quiet btn-sm ml-auto !px-2 text-rose-ink" aria-label={t("Delete label {name}", { name: label.name })}
-          onClick={() => confirm(t("Delete the label “{name}”? It's removed from every task.", { name: label.name })) && remove.mutate(label.id, { onSuccess: onDone })}>
+          onClick={async () => { if (await confirm({ title: t("Delete the label “{name}”?", { name: label.name }), body: t("It's removed from every task."), action: t("Delete label"), danger: true })) remove.mutate(label.id, { onSuccess: onDone }); }}>
           <Trash size={14} />
         </button>
       </div>
+      {dialog}
     </form>
   );
 }

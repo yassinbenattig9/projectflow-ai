@@ -10,6 +10,7 @@ import { ProjectStatusPill } from "../../pages/app/Projects";
 import { HEALTH, useLoggedMinutes, useOverview, useProjectsLite, type Health, type WorkProjectStatus } from "./data";
 import { Diamond } from "./icons";
 import { todayIso } from "./lib";
+import { ProjectsNav } from "./ProjectsNav";
 import { Bar, HealthPill, shortDate } from "./ui";
 
 const ACTIVE: WorkProjectStatus[] = ["approved", "in_progress", "on_hold"];
@@ -49,7 +50,7 @@ export default function Portfolio() {
 
   return (
     <Page wide>
-      <PageHeader eyebrow={t("Portfolio")} title={t("Every project,")} accent={t("at a glance.")}>{t("Health is computed from overdue tasks, late milestones and the target date, unless the owner sets it.")}</PageHeader>
+      <PageHeader title={t("Portfolio")} tabs={<ProjectsNav />}>{t("Health is computed from overdue tasks, late milestones and the target date, unless the owner sets it.")}</PageHeader>
 
       <dl className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {tiles.map((x) => {

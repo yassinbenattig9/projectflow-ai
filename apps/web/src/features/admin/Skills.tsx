@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Link } from "react-router-dom";
 import { Avatar, Empty, ErrorNote, useToast } from "../../components/ui";
+import { allRows } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
@@ -19,15 +20,16 @@ export default function Skills() {
   const agents = members.filter((m) => m.role === "agent");
   const { data: types = [], isPending: loadingTypes, error } = useQuery({
     queryKey: ["admin", "skill-types", me.orgId],
-    queryFn: async () => ((await must(supabase.from("intervention_types").select("id, name, required_level, applications(name, color)")
-      .eq("org_id", me.orgId).eq("is_active", true))) as unknown as Type[])
+    queryFn: async () => (await allRows<Type>((a, b) => supabase.from("intervention_types").select("id, name, required_level, applications(name, color)")
+      .eq("org_id", me.orgId).eq("is_active", true).order("id").range(a, b)))
       .sort((a, b) => (a.applications?.name ?? "~").localeCompare(b.applications?.name ?? "~") || a.name.localeCompare(b.name)),
   });
   const key = ["admin", "skills", me.orgId];
   const { data: levels = new Map() as Levels } = useQuery({
     queryKey: key,
-    queryFn: async () => new Map((await must(supabase.from("user_skills").select("user_id, intervention_type_id, level").eq("org_id", me.orgId)))
-      .map((s) => [k(s.user_id, s.intervention_type_id), s.level as number])) as Levels,
+    queryFn: async (): Promise<Levels> => new Map((await allRows<{ user_id: string; intervention_type_id: string; level: number }>((a, b) =>
+      supabase.from("user_skills").select("user_id, intervention_type_id, level").eq("org_id", me.orgId).order("user_id").order("intervention_type_id").range(a, b)))
+      .map((s) => [k(s.user_id, s.intervention_type_id), s.level])),
   });
 
   const set = useMutation({
@@ -105,7 +107,7 @@ export default function Skills() {
               <th scope="row" className="sticky left-0 z-10 bg-surface px-4 py-3 text-left text-[12.5px] font-normal text-mute">{t("Qualified engineers")}</th>
               {types.map((ty) => {
                 const n = covered(ty);
-                return <td key={ty.id} className={clsx("px-2 py-3 text-[12.5px]", n === 0 ? "font-semibold text-rose-ink" : n === 1 ? "text-warn" : "text-mute")}>
+                return <td key={ty.id} className={clsx("px-2 py-3 text-[12.5px]", n === 0 ? "font-semibold text-bad" : n === 1 ? "text-warn" : "text-mute")}>
                   {n === 0 ? t("Nobody") : n === 1 ? t("Only 1") : t("{n} people", { n })}
                 </td>;
               })}

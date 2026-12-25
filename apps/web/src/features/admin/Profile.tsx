@@ -1,19 +1,25 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Avatar, ErrorNote, useToast } from "../../components/ui";
+import { Avatar, Button, ErrorNote, useToast } from "../../components/ui";
 import { t, usePrefs } from "../../lib/prefs";
 import { useMe, useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
-import { Section, SaveButton, Swatches, Toggle, asError, must, roleLabel } from "./kit";
-import { groupedFor } from "./notifyTypes";
+import { AccountZone } from "../lifecycle/AccountZone";
+import { NotificationPreferences } from "../notifications/Preferences";
+import { usesPassword, useReauth } from "../security/Reauth";
+import { useCaptcha } from "../security/captcha";
+import { MIN_PASSWORD, authError } from "../security/lib";
+import { Section, SaveButton, Swatches, must, roleLabel } from "./kit";
 
 export default function Profile() {
   return (
     <div className="space-y-6">
       <Identity />
-      <Notifications />
+      <NotificationPreferences />
       <Appearance />
+      <Email />
       <Password />
+      <AccountZone />
     </div>
   );
 }
@@ -68,47 +74,6 @@ function Identity() {
   );
 }
 
-function Notifications() {
-  const me = useMe();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const key = ["admin", "prefs", me.id, me.orgId];
-  const { data: off = new Set<string>() } = useQuery({
-    queryKey: key,
-    queryFn: async () => new Set((await must(supabase.from("notification_prefs").select("type, in_app").eq("org_id", me.orgId).eq("user_id", me.id)))
-      .filter((p) => !p.in_app).map((p) => p.type)),
-  });
-  const set = useMutation({
-    mutationFn: ({ type, on }: { type: string; on: boolean }) =>
-      must(supabase.from("notification_prefs").upsert({ org_id: me.orgId, user_id: me.id, type, in_app: on })),
-    onMutate: async ({ type, on }) => {
-      await qc.cancelQueries({ queryKey: key });
-      const prev = qc.getQueryData<Set<string>>(key);
-      const next = new Set(prev); if (on) next.delete(type); else next.add(type);
-      qc.setQueryData(key, next);
-      return { prev };
-    },
-    onError: (e, _v, ctx) => { qc.setQueryData(key, ctx?.prev); toast(asError(e).message, "bad"); },
-  });
-
-  return (
-    <Section title={t("Notifications")} hint={t("Choose what lands in your in-app inbox. Changes apply at once.")}>
-      <div className="space-y-5">
-        {groupedFor(me).map(([area, types]) => (
-          <fieldset key={area}>
-            <legend className="eyebrow">{area}</legend>
-            <div className="divide-y divide-line">
-              {types.map((x) => (
-                <Toggle key={x.type} label={x.label()} hint={x.hint()} checked={!off.has(x.type)} onChange={(on) => set.mutate({ type: x.type, on })} />
-              ))}
-            </div>
-          </fieldset>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
 function Appearance() {
   const { theme, setTheme, lang, setLang } = usePrefs();
   const opt = (on: boolean) => `rounded-full px-3.5 py-1.5 text-[13.5px] font-medium transition-colors ${on ? "bg-ink text-on-ink" : "text-mute hover:text-fg"}`;
@@ -134,33 +99,77 @@ function Appearance() {
   );
 }
 
+function Email() {
+  const user = useSession().session?.user;
+  const toast = useToast();
+  const [next, setNext] = useState("");
+  const [confirmMe, reauth] = useReauth();
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!(await confirmMe())) return;
+      const { error } = await supabase.auth.updateUser({ email: next.trim() }, { emailRedirectTo: `${location.origin}/app/settings/profile` });
+      if (error) throw authError(error);
+      setNext("");
+      toast(t("Check both mailboxes to finish"));
+    },
+  });
+  const submit = (e: FormEvent) => { e.preventDefault(); if (next.trim()) save.mutate(); };
+  return (
+    <Section title={t("Email address")} hint={t("You sign in with it and receive your notifications there.")}>
+      <p className="text-[14.5px]"><span className="font-medium break-all">{user?.email}</span></p>
+      {user?.new_email && <p className="mt-1 text-[13.5px] text-mute">{t("Waiting for confirmation: open the links we sent to {old} and to {new}.", { old: user.email ?? "", new: user.new_email })}</p>}
+      <form onSubmit={submit} className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 sm:max-w-[360px]">
+          <label htmlFor="pf-email" className="label">{t("New email address")}</label>
+          <input id="pf-email" className="field" type="email" autoComplete="email" required maxLength={254} value={next} onChange={(e) => setNext(e.target.value)} />
+        </div>
+        <SaveButton busy={save.isPending} disabled={!next.trim()}>{t("Change email")}</SaveButton>
+      </form>
+      <div className="mt-3"><ErrorNote error={save.error} /></div>
+      {reauth}
+    </Section>
+  );
+}
+
 function Password() {
   const toast = useToast();
-  const { session } = useSession();
-  const email = session?.user.email ?? "";
+  const user = useSession().session?.user;
+  const captcha = useCaptcha();
+  const email = user?.email ?? "";
   const [current, setCurrent] = useState("");
   const [pw, setPw] = useState("");
   const [again, setAgain] = useState("");
-  const [others, setOthers] = useState(true);
   const [touched, setTouched] = useState(false);
   const mismatch = touched && again.length > 0 && pw !== again;
   const save = useMutation({
     mutationFn: async () => {
-      // prove it's really you before changing the password
-      const check = await supabase.auth.signInWithPassword({ email, password: current });
-      if (check.error) throw new Error(t("Your current password isn't right."));
-      const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) throw asError(error);
-      if (others) { const out = await supabase.auth.signOut({ scope: "others" }); if (out.error) throw asError(out.error); }
+      // Auth checks the current password itself, and signs the other devices out
+      const { error } = await supabase.auth.updateUser({ password: pw, current_password: current });
+      if (error) throw authError(error);
     },
     onSuccess: () => {
       setCurrent(""); setPw(""); setAgain(""); setTouched(false);
-      toast(others ? t("Password changed. Your other devices were signed out.") : t("Password changed"));
+      toast(t("Password changed. Your other devices were signed out."));
     },
   });
-  const submit = (e: FormEvent) => { e.preventDefault(); setTouched(true); if (current && pw.length >= 8 && pw === again) save.mutate(); };
+  const link = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/reset-password`, captchaToken: captcha.token });
+      captcha.reset();
+      if (error) throw authError(error);
+      toast(t("We sent a link to {email}", { email }));
+    },
+  });
+  if (!usesPassword(user?.app_metadata.providers)) {
+    return (
+      <Section title={t("Password")} hint={t("You sign in with Google or Microsoft. A password is optional: we email you a link to choose one.")}>
+        <div className="space-y-3">{captcha.widget}<Button variant="ghost" loading={link.isPending} disabled={!captcha.ready} onClick={() => link.mutate()}>{t("Email me the link")}</Button><ErrorNote error={link.error} /></div>
+      </Section>
+    );
+  }
+  const submit = (e: FormEvent) => { e.preventDefault(); setTouched(true); if (current && pw === again) save.mutate(); };
   return (
-    <Section title={t("Password")} hint={t("Use at least 8 characters, different from your current one.")}>
+    <Section title={t("Password")} hint={t("At least {n} characters. Changing it signs out your other devices.", { n: MIN_PASSWORD })}>
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
         <input type="email" autoComplete="username" value={email} readOnly hidden />
         <div className="sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">
@@ -169,18 +178,14 @@ function Password() {
         </div>
         <div>
           <label htmlFor="pf-pw" className="label">{t("New password")}</label>
-          <input id="pf-pw" className="field" type="password" autoComplete="new-password" minLength={8} required value={pw} onChange={(e) => setPw(e.target.value)} />
+          <input id="pf-pw" className="field" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required value={pw} onChange={(e) => setPw(e.target.value)} />
         </div>
         <div>
           <label htmlFor="pf-pw2" className="label">{t("Repeat new password")}</label>
-          <input id="pf-pw2" className="field" type="password" autoComplete="new-password" minLength={8} required value={again}
+          <input id="pf-pw2" className="field" type="password" autoComplete="new-password" required value={again}
             onChange={(e) => setAgain(e.target.value)} onBlur={() => setTouched(true)} aria-invalid={mismatch} aria-describedby={mismatch ? "pf-pw-err" : undefined} />
           {mismatch && <p id="pf-pw-err" className="mt-1.5 text-[13px] text-bad">{t("The two passwords don't match yet.")}</p>}
         </div>
-        <label className="flex cursor-pointer items-start gap-2.5 text-[14px] sm:col-span-2">
-          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-ink)]" checked={others} onChange={(e) => setOthers(e.target.checked)} />
-          <span>{t("Sign out other devices")}<span className="block text-[13px] text-mute">{t("Recommended if you think someone else knows your password.")}</span></span>
-        </label>
         <div className="sm:col-span-2"><ErrorNote error={save.error} /></div>
         <div className="flex justify-end sm:col-span-2"><SaveButton busy={save.isPending}>{t("Change password")}</SaveButton></div>
       </form>

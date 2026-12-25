@@ -19,6 +19,16 @@ export interface NavItem {
 export type PanelEntity = "ticket" | "task" | "project";
 export interface PanelProps { entity: PanelEntity; id: string; orgId: string }
 
+/** Headings of the settings menu, in the order Settings.tsx shows them. */
+export type SettingsSection = "account" | "workspace" | "desk" | "integrations" | "billing";
+export interface SettingsTab {
+  path: string; // /app/settings/<path>, one segment, unique across features
+  label: () => string;
+  section: SettingsSection;
+  show?: (me: Viewer) => boolean; // default: everyone. Hides the tab and blocks its URL; the real check is in Postgres.
+  Component: ComponentType; // lazyPage(() => import("./MyTab"))
+}
+
 export interface Feature {
   /** Paths under /app (relative, e.g. "docs" or "docs/:id"). */
   routes?: { path: string; element: ReactNode }[];
@@ -34,6 +44,8 @@ export interface Feature {
   panels?: { entity: PanelEntity[]; where: "main" | "rail"; Component: ComponentType<PanelProps> }[];
   /** Live results for the ⌘K palette as the user types (at most ~5). */
   search?: (orgId: string, q: string, lang: string) => Promise<{ label: string; hint: string; to: string }[]>;
+  /** Tabs added to /app/settings, listed after the built-in ones of their section. */
+  settings?: SettingsTab[];
   /** Commands for the ⌘K palette: pages to jump to. */
   commands?: { label: () => string; to: string; show?: (me: Viewer) => boolean }[];
 }

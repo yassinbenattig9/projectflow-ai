@@ -49,7 +49,7 @@ const MOVES: Record<"staff" | "requester", string[]> = {
  * Which of the requested ticket changes this user may make, applied in the web client's order (assignee, priority,
  * status). Returns the allowed changes and a reason for each refused one.
  */
-export function ticketChangesAllowed(o: { role: string; userId: string; ticket: { status: string; priority: string; assignee_id: string | null; requester_id: string };
+export function ticketChangesAllowed(o: { role: string; userId: string; ticket: { status: string; priority: string; assignee_id: string | null; requester_id: string | null };
   status?: string; priority?: string; assignee?: string }) {
   const staff = isStaffRole(o.role), lead = isLeadRole(o.role), me = o.userId;
   let { status, assignee_id: owner } = o.ticket;
@@ -146,8 +146,8 @@ export class TicketLookup extends Error {
   constructor(readonly reason: "none" | "many", readonly candidates: Rec[], message: string) { super(message); }
 }
 const STOP = new Set(["the", "my", "about", "ticket", "request", "for", "with", "and", "mon", "mes", "les", "des", "sur", "pour", "avec", "une", "demande", "concernant"]);
-const TICKET_COLS = "id, number, title, status, priority, assignee_id, requester_id, resolution_due";
-type TicketRow = { id: string; number: number; title: string; status: string; priority: Priority; assignee_id: string | null; requester_id: string; resolution_due: string | null };
+const TICKET_COLS = "id, number, title, status, priority, assignee_id, requester_id, contact_id, resolution_due";
+type TicketRow = { id: string; number: number; title: string; status: string; priority: Priority; assignee_id: string | null; requester_id: string | null; contact_id: string | null; resolution_due: string | null };
 
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -161,12 +161,14 @@ export function createTools(ctx: ToolCtx) {
   const proposals: Proposal[] = [];
   /** Tickets the last word lookup couldn't choose between: the answer must name them with their titles. */
   let ambiguous: Rec[] = [];
+  /** The model has read an article that is not public: nothing it writes now may go to someone outside the company. */
+  let readInternal = false;
   let people: Map<string, { name: string; role: string; availability: string; capacity: number }> | null = null;
 
   const see = (r: Rec) => { seen.set(r.id, r); return r; };
   const seeTicket = (t: { id: string; number: number; title: string }) =>
     see({ type: "ticket", id: t.id, label: `${ticketRef(t.number)} · ${clip(t.title, 60)}`, to: `/app/tickets/${t.id}` });
-  const seeTask = (t: { id: string; title: string }) => see({ type: "task", id: t.id, label: clip(t.title, 70), to: `/app/my-work?task=${t.id}` });
+  const seeTask = (t: { id: string; title: string }) => see({ type: "task", id: t.id, label: clip(t.title, 70), to: `/app?task=${t.id}` });
   const seeProject = (p: { id: string; title: string }) => see({ type: "project", id: p.id, label: clip(p.title, 70), to: `/app/projects/${p.id}` });
 
   async function loadPeople() {
@@ -251,17 +253,19 @@ export function createTools(ctx: ToolCtx) {
     async get_ticket(args) {
       const { ticket } = parse(Args.get_ticket, args);
       const ref = await findTicket(ticket);
-      const t = must(await db.from("tickets").select("id, number, title, description, status, priority, requester_id, assignee_id, created_at, resolution_due, first_response_at, ai_summary, applications(name), intervention_types(name)").eq("id", ref.id).single()) as Record<string, unknown> & { requester_id: string; assignee_id: string | null; description: string };
+      const t = must(await db.from("tickets").select("id, number, title, description, status, priority, requester_id, assignee_id, created_at, resolution_due, first_response_at, ai_summary, applications(name), intervention_types(name), contacts!tickets_contact_id_fkey(full_name, email)").eq("id", ref.id).single()) as Record<string, unknown> &
+        { requester_id: string | null; assignee_id: string | null; description: string; contacts?: { full_name: string; email: string } | null };
+      const contact = t.contacts ? `${t.contacts.full_name || t.contacts.email} (customer, outside the company)` : null;
       // RLS already hides internal notes from requesters
       const comments = (must(await db.from("ticket_comments").select("body, is_internal, created_at, author_id").eq("ticket_id", ref.id).order("created_at", { ascending: false }).limit(20)) ?? []) as
-        { body: string; is_internal: boolean; created_at: string; author_id: string }[];
+        { body: string; is_internal: boolean; created_at: string; author_id: string | null }[];
       detailed.add(ref.id);
       return {
         id: ref.id, ref: ticketRef(ref.number), link: `/app/tickets/${ref.id}`, title: ref.title, status: t.status, priority: t.priority,
         application: (t.applications as { name?: string } | null)?.name ?? null, type: (t.intervention_types as { name?: string } | null)?.name ?? null,
-        requester: await nameOf(t.requester_id), assignee: await nameOf(t.assignee_id), created: t.created_at, resolution_due: t.resolution_due,
+        requester: contact ?? await nameOf(t.requester_id), assignee: await nameOf(t.assignee_id), created: t.created_at, resolution_due: t.resolution_due,
         first_response_at: t.first_response_at, summary: t.ai_summary ?? null, description: clip(t.description, 2000),
-        thread: await Promise.all(comments.reverse().map(async (c) => ({ at: c.created_at.slice(0, 16), author: await nameOf(c.author_id), internal_note: c.is_internal, body: clip(c.body, 600) }))),
+        thread: await Promise.all(comments.reverse().map(async (c) => ({ at: c.created_at.slice(0, 16), author: c.author_id ? await nameOf(c.author_id) : contact, internal_note: c.is_internal, body: clip(c.body, 600) }))),
       };
     },
 
@@ -288,6 +292,10 @@ export function createTools(ctx: ToolCtx) {
       const { query } = parse(Args.search_kb, args);
       const hits = (must(await db.rpc("kb_search", { p_org: orgId, p_query: query, p_limit: 5, p_published_only: true, p_lang: ctx.lang })) ?? []) as
         { id: string; slug: string; title: string; summary: string; snippet: string }[];
+      if (hits.length) {
+        const open = new Set(((must(await db.from("kb_articles").select("id").in("id", hits.map((h) => h.id)).eq("is_public", true)) ?? []) as { id: string }[]).map((x) => x.id));
+        if (hits.some((h) => !open.has(h.id))) readInternal = true;
+      }
       return hits.map((h) => {
         const r = see({ type: "article", id: h.id, label: clip(h.title, 70), to: `/app/kb/${h.slug}` });
         return { title: h.title, summary: clip(h.summary, 300), excerpt: clip(h.snippet?.replace(/\[\[|\]\]/g, ""), 400), link: r.to };
@@ -381,7 +389,8 @@ export function createTools(ctx: ToolCtx) {
       const t = await target(a);
       const internal = staff && t.type === "ticket" && a.internal; // requesters and task comments have no internal notes
       if (t.type === "ticket") {
-        const { data } = await db.from("tickets").select("status").eq("id", t.id).maybeSingle();
+        const { data } = await db.from("tickets").select("status, contact_id").eq("id", t.id).maybeSingle();
+        if (data?.contact_id && !internal && readInternal) throw new Error("Not allowed: this reply would go to a customer outside the company, and internal articles were read for it. Offer an internal note for the team instead, and tell the user why.");
         if (data && ["closed", "cancelled"].includes(data.status as string)) throw new Error("Not allowed: this ticket is closed, so it takes no new replies. Tell the user so.");
       }
       return propose({ kind: "comment", target: t, body: a.body, internal }, `${internal ? "Internal note" : "Reply"} on ${t.label}`);

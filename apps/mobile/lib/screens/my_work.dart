@@ -42,9 +42,9 @@ class _MyWorkScreenState extends State<MyWorkScreen> {
       final u = me!;
       final tickets = await db.from('tickets').select('id, number, title, priority, status, resolution_due')
           // a resolved ticket still waits on its requester to confirm the fix
-          .eq(u.isStaff ? 'assignee_id' : 'requester_id', u.id).not('status', 'in', u.isStaff ? '(resolved,closed,cancelled)' : '(closed,cancelled)');
+          .eq('org_id', u.orgId).eq(u.isStaff ? 'assignee_id' : 'requester_id', u.id).not('status', 'in', u.isStaff ? '(resolved,closed,cancelled)' : '(closed,cancelled)');
       final tasks = await db.from('tasks').select('id, title, priority, status, due_date, ticket_id, tickets(number), task_assignees!inner(user_id)')
-          .eq('task_assignees.user_id', u.id).neq('status', 'done');
+          .eq('org_id', u.orgId).eq('task_assignees.user_id', u.id).neq('status', 'done');
       if (!mounted) return;
       setState(() {
         error = null;

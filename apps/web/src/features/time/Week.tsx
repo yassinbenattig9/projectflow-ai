@@ -12,7 +12,7 @@ import { Elapsed } from "./TimeTracker";
 import { ChevronLeft, ChevronRight, Stop } from "./icons";
 import { ItemPicker } from "./Picker";
 import { ENTRY_COLS, WEEK_STATUS, addDays, fmtPct, hm, isWeekend, isoDay, isoWeekday, itemFromKey, itemKey, itemLabel, itemLink, parseDay, parseDuration, useLeaveDays,
-  useHolidays, useOrgWork, useRunning, useTimeLive, useTimer, weekDays, weekOf, type Entry, type Item, type OrgWork, type Week } from "./lib";
+  useElsewhere, useHolidays, useOrgWork, useRunning, useTimeLive, useTimer, weekDays, weekOf, type Entry, type Item, type OrgWork, type Week } from "./lib";
 
 export const dayName = (iso: string, style: "short" | "long" = "short") => parseDay(iso).toLocaleDateString(locale(), { weekday: style });
 export const dayNum = (iso: string) => parseDay(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
@@ -82,7 +82,7 @@ function Cell({ value, label, disabled, onCommit, onBad, errorId }: {
   return (
     <input aria-label={label} aria-invalid={bad} aria-describedby={bad ? errorId : undefined}
       className={clsx("tabular h-9 w-full min-w-[3.4rem] rounded-lg border bg-transparent px-1 text-center text-[14px] outline-none transition-colors",
-        "focus:border-rose focus:bg-surface focus:shadow-[0_0_0_3px_rgb(255_79_109/.18)] disabled:cursor-not-allowed",
+        "focus:border-focus focus:bg-surface focus:shadow-[0_0_0_3px_rgb(255_79_109/.18)] disabled:cursor-not-allowed",
         bad ? "border-bad text-bad" : "border-transparent hover:border-line-strong")}
       disabled={disabled} inputMode="decimal" value={v} placeholder={disabled ? "" : "–"}
       onChange={(e) => setV(e.target.value)} onBlur={commit}
@@ -104,22 +104,23 @@ export function MyWeek({ week, setWeek }: { week: string; setWeek: (w: string) =
   const holidays = useHolidays(me.orgId, week, days[6]!);
 
   const entries = useQuery({
-    queryKey: ["time", "week", me.id, week],
+    queryKey: ["time", "week", me.orgId, me.id, week],
     queryFn: async () => {
-      const { data, error } = await supabase.from("time_entries").select(ENTRY_COLS).eq("user_id", me.id).gte("work_date", week).lte("work_date", days[6]!);
+      const { data, error } = await supabase.from("time_entries").select(ENTRY_COLS).eq("org_id", me.orgId).eq("user_id", me.id).gte("work_date", week).lte("work_date", days[6]!);
       if (error) throw error;
       return data as Entry[];
     },
   });
   const status = useQuery({
-    queryKey: ["time", "weekrow", me.id, week],
+    queryKey: ["time", "weekrow", me.orgId, me.id, week],
     queryFn: async () => {
-      const { data, error } = await supabase.from("timesheet_weeks").select("*").eq("user_id", me.id).eq("week_start", week).maybeSingle();
+      const { data, error } = await supabase.from("timesheet_weeks").select("*").eq("org_id", me.orgId).eq("user_id", me.id).eq("week_start", week).maybeSingle();
       if (error) throw error;
       return data as Week | null;
     },
   });
   const running = useRunning(me.id);
+  const elsewhere = useElsewhere();
   const { stop } = useTimer(me.orgId);
   const [extra, setExtra] = useState<Row[]>([]);
   const [badCells, setBadCells] = useState<string[]>([]);
@@ -158,7 +159,7 @@ export function MyWeek({ week, setWeek }: { week: string; setWeek: (w: string) =
     mutationFn: async ({ row, billable }: { row: Row; billable: boolean }) => {
       setExtra((x) => x.map((r) => (r.key === row.key ? { ...r, billable } : r)));
       const col = row.item.task_id ? "task_id" : row.item.ticket_id ? "ticket_id" : "category_id";
-      const { error } = await supabase.from("time_entries").update({ billable }).eq("user_id", me.id).eq(col, row.item[col]!)
+      const { error } = await supabase.from("time_entries").update({ billable }).eq("org_id", me.orgId).eq("user_id", me.id).eq(col, row.item[col]!)
         .gte("work_date", week).lte("work_date", days[6]!);
       if (error) throw error;
     },
@@ -198,7 +199,7 @@ export function MyWeek({ week, setWeek }: { week: string; setWeek: (w: string) =
           {st === "submitted" ? (
             <button className="btn btn-ghost btn-sm" onClick={() => submit.mutate("withdraw")} disabled={submit.isPending}>{t("Withdraw")}</button>
           ) : st !== "approved" && (
-            <button className="btn btn-rose btn-sm" onClick={trySubmit} disabled={submit.isPending || runningKey != null} aria-describedby={runningKey ? "time-run-note" : undefined}>
+            <button className="btn btn-solid btn-sm" onClick={trySubmit} disabled={submit.isPending || runningKey != null} aria-describedby={runningKey ? "time-run-note" : undefined}>
               {submit.isPending && <Spinner size={12} />}{st === "rejected" ? t("Resubmit week") : t("Submit week")}
             </button>
           )}
@@ -226,7 +227,7 @@ export function MyWeek({ week, setWeek }: { week: string; setWeek: (w: string) =
       {running.data && (
         <div className="navy flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3">
           <span className="size-2 rounded-full bg-ok" aria-hidden />
-          <span id="time-run-note" className="min-w-0 flex-1 truncate text-[14px]">{t("Timer running on {x}", { x: itemLabel(running.data) })}</span>
+          <span id="time-run-note" className="min-w-0 flex-1 truncate text-[14px]">{t("Timer running on {x}", { x: itemLabel(running.data) })}{elsewhere(running.data) && ` (${elsewhere(running.data)})`}</span>
           <Elapsed since={running.data.started_at} className="text-[18px] font-medium" />
           <button className="btn btn-solid btn-sm" onClick={() => stop.mutate()} disabled={stop.isPending}><Stop size={12} />{t("Stop")}</button>
         </div>

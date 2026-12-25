@@ -1,0 +1,170 @@
+{
+ "id": "65e000000000000000000001",
+ "name": "Website relaunch",
+ "desc": "Board description",
+ "lists": [
+  {
+   "id": "l1",
+   "name": "To Do",
+   "closed": false
+  },
+  {
+   "id": "l2",
+   "name": "Doing",
+   "closed": false
+  },
+  {
+   "id": "l3",
+   "name": "Done",
+   "closed": true
+  }
+ ],
+ "members": [
+  {
+   "id": "m1",
+   "fullName": "Karim Benali",
+   "username": "karim"
+  },
+  {
+   "id": "m2",
+   "fullName": "Ex Colleague",
+   "username": "ex"
+  }
+ ],
+ "labels": [
+  {
+   "id": "lb1",
+   "name": "design",
+   "color": "purple"
+  },
+  {
+   "id": "lb2",
+   "name": "",
+   "color": "red_dark"
+  }
+ ],
+ "cards": [
+  {
+   "id": "65f000000000000000000001",
+   "name": "New home page",
+   "desc": "Hero + pricing",
+   "idList": "l2",
+   "closed": false,
+   "due": "2024-04-10T12:00:00.000Z",
+   "dueComplete": false,
+   "start": null,
+   "pos": 100,
+   "idMembers": [
+    "m1",
+    "m2"
+   ],
+   "idLabels": [
+    "lb1",
+    "lb2"
+   ],
+   "labels": [
+    {
+     "id": "lb1",
+     "name": "design",
+     "color": "purple"
+    },
+    {
+     "id": "lb2",
+     "name": "",
+     "color": "red_dark"
+    }
+   ],
+   "attachments": [
+    {
+     "name": "mock.png",
+     "url": "https://trello.com/1/cards/x/attachments/y/download/mock.png"
+    }
+   ],
+   "dateLastActivity": "2024-03-20T10:00:00.000Z",
+   "shortUrl": "https://trello.com/c/abc",
+   "badges": {
+    "comments": 3,
+    "attachments": 1
+   }
+  },
+  {
+   "id": "65f100000000000000000002",
+   "name": "Old banner",
+   "desc": "",
+   "idList": "l3",
+   "closed": true,
+   "due": null,
+   "pos": 200,
+   "idMembers": [],
+   "labels": [],
+   "attachments": [],
+   "dateLastActivity": "2024-03-01T10:00:00.000Z",
+   "badges": {
+    "comments": 0,
+    "attachments": 0
+   }
+  }
+ ],
+ "checklists": [
+  {
+   "id": "k1",
+   "idCard": "65f000000000000000000001",
+   "name": "Copy",
+   "pos": 1,
+   "checkItems": [
+    {
+     "id": "ci2",
+     "name": "Proofread",
+     "state": "incomplete",
+     "pos": 2
+    },
+    {
+     "id": "ci1",
+     "name": "Draft",
+     "state": "complete",
+     "pos": 1
+    }
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "id": "a2",
+   "type": "commentCard",
+   "date": "2024-03-18T10:00:00.000Z",
+   "data": {
+    "text": "Second",
+    "card": {
+     "id": "65f000000000000000000001"
+    }
+   },
+   "memberCreator": {
+    "id": "m2",
+    "fullName": "Ex Colleague",
+    "username": "ex"
+   }
+  },
+  {
+   "id": "a1",
+   "type": "commentCard",
+   "date": "2024-03-17T10:00:00.000Z",
+   "data": {
+    "text": "First",
+    "card": {
+     "id": "65f000000000000000000001"
+    }
+   },
+   "memberCreator": {
+    "id": "m1",
+    "fullName": "Karim Benali",
+    "username": "karim"
+   }
+  },
+  {
+   "id": "a0",
+   "type": "updateCard",
+   "date": "2024-03-16T10:00:00.000Z",
+   "data": {}
+  }
+ ]
+}

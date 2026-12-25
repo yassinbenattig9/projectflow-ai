@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-/** Sign in through a one-click demo seat (needs a build with VITE_DEMO_PASSWORD) and land on the overview. */
+/** Sign in through a one-click demo seat (needs a build with VITE_DEMO_PASSWORD) and land on Home. */
 export async function seat(page: Page, name: string) {
   await page.goto("/login");
   await page.getByRole("button", { name: new RegExp(name) }).click();

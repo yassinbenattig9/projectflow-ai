@@ -73,6 +73,7 @@ export default function kb(app: App) {
     const context = articles.map((a, i) => untrusted(`article ${i + 1}`, `# ${a.title}\n${a.summary}\n\n${(bodies.get(a.id) ?? "").slice(0, 3500)}`)).join("\n\n");
 
     const ai = await structured({
+      org: orgId, user: c.get("userId"), automatic: true,
       model: "fast",
       tool: "kb_answer",
       maxTokens: 700,
@@ -110,6 +111,7 @@ export default function kb(app: App) {
     const base = { lang: target, group_id: a.group_id, category_id: a.category_id, audience: a.audience };
 
     const ai = await structured({
+      org: a.org_id, user: c.get("userId"),
       model: "balanced",
       tool: "kb_translation",
       maxTokens: 4000,
@@ -151,6 +153,7 @@ export default function kb(app: App) {
     const categories = await loadCategories(db, t.org_id);
 
     const ai = await structured({
+      org: t.org_id, user: c.get("userId"),
       model: "balanced",
       tool: "kb_draft",
       maxTokens: 1800,

@@ -63,16 +63,8 @@ export async function drainOutbox(store: OutboxStore = dbOutbox, cfgs: MailConfi
   return out;
 }
 
+/** One pass over the MCP mailbox's reply queue. */
 export async function runOutbox() {
-  try {
-    const r = await drainOutbox();
-    if (r.sent || r.failed || r.retrying || r.skipped) console.info("email-outbox", r);
-  } catch (e) {
-    console.error("email-outbox failed", e instanceof Error ? e.message : e);
-  }
-}
-
-// shortcut: in-process timer like email intake; with several API instances the claim's SKIP LOCKED keeps rows from being sent twice.
-export function startOutbox() {
-  setInterval(runOutbox, 60_000).unref();
+  const r = await drainOutbox();
+  if (r.sent || r.failed || r.retrying || r.skipped) console.info("email-outbox", r);
 }

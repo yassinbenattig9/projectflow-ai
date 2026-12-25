@@ -27,6 +27,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_ANON_KEY: ci-placeholder
+          VITE_SITE_URL: https://example.com
+          VITE_ALLOW_DRAFT_LEGAL: 1
       - run: pnpm --filter @pf/web check:size
       # Shipped code must have no high/critical advisories
       - run: pnpm audit --prod --audit-level high
@@ -69,7 +71,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -97,17 +99,23 @@ jobs:
             echo "SUPABASE_URL=$API_URL"
             echo "SUPABASE_ANON_KEY=$ANON_KEY"
             echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "WEBHOOK_SECRET_KEY=$(openssl rand -hex 32)"
           } > apps/api/.env.localstack
           { echo "VITE_SUPABASE_URL=$API_URL"
             echo "VITE_SUPABASE_ANON_KEY=$ANON_KEY"
             echo "VITE_API_URL=http://localhost:8788"
             echo "VITE_DEMO_PASSWORD=$DEMO_PASSWORD"
           } > apps/web/.env.localstack.local
-      - name: Start API (:8788) and web (:5174)
+      - name: Start API (:8788), the built web app (:5174) and the component gallery (dev server, :5173)
+        env:
+          VITE_SITE_URL: http://localhost:5174
+          VITE_ALLOW_DRAFT_LEGAL: "1"
         run: |
+          (cd apps/web && npx vite build --mode localstack)
           (cd apps/api && nohup npx tsx --env-file=.env.localstack src/server.ts > ../../api.log 2>&1 &)
-          (cd apps/web && nohup npx vite --mode localstack --port 5174 --strictPort > ../../web.log 2>&1 &)
-          for url in http://localhost:8788/health http://localhost:5174; do
+          (cd apps/web && nohup npx vite preview --mode localstack --port 5174 --strictPort > ../../web.log 2>&1 &)
+          (cd apps/web && nohup npx vite --mode localstack --port 5173 --strictPort --bypass-lock > ../../dev.log 2>&1 &)
+          for url in http://localhost:8788/health http://localhost:5174 http://localhost:5173/gallery.html; do
             for i in $(seq 1 60); do curl -sf "$url" > /dev/null && break; sleep 2; done
             curl -sf "$url" > /dev/null || { echo "$url did not start"; cat api.log web.log; exit 1; }
           done

@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, X } from "../../components/icons";
+import { IconButton, useToast } from "../../components/ui";
 import { t, usePrefs, type Lang } from "../../lib/prefs";
-import { useMe } from "../../lib/session";
+import { useMe, useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 
 /** The workspace row: who created it (self-serve workspaces only get the checklist) and its language. */
@@ -32,69 +33,71 @@ export function WorkspaceLanguage() {
   return null;
 }
 
-/** Rows a count query returns (0 when the table is missing or hidden: the step then just stays open). */
-async function count(q: PromiseLike<{ count: number | null; error: unknown }>) {
-  const { count, error } = await q;
-  return error ? 0 : count ?? 0;
-}
-const head = { count: "exact", head: true } as const;
-
-/** First-run checklist on Overview for leads of a self-serve workspace; dismissed per workspace in this browser. */
-export function FirstRunChecklist() {
-  const me = useMe();
-  const key = `pf-checklist-off:${me.orgId}`;
-  const [off, setOff] = useState(() => stored(key) === "1");
-  const { data: org } = useOrg(me.orgId);
-  const show = me.isLead && !off && !!org?.created_by;
-  const { data: done } = useQuery({
-    queryKey: ["onboarding", "checklist", me.orgId],
-    enabled: show,
+/** Which steps of the first ten minutes are done, read from what exists in the workspace. */
+function useSteps(orgId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["onboarding", "checklist", orgId],
+    enabled,
+    refetchOnMount: "always", // coming back from a step shows it done
     queryFn: async () => {
-      const o = me.orgId;
-      const [members, invites, skills, teams, email, kb, fields] = await Promise.all([
-        count(supabase.from("memberships").select("user_id", head).eq("org_id", o)),
-        count(supabase.from("invitations").select("id", head).eq("org_id", o)),
-        count(supabase.from("user_skills").select("user_id", head).eq("org_id", o)),
-        count(supabase.from("team_members").select("user_id", head).eq("org_id", o)),
-        count(supabase.from("email_intake_settings").select("org_id", head).eq("org_id", o).eq("enabled", true)),
-        count(supabase.from("kb_articles").select("id", head).eq("org_id", o)),
-        count(supabase.from("field_defs").select("id", head).eq("org_id", o)),
+      const has = async (q: PromiseLike<{ data: unknown[] | null; error: unknown }>) => { const { data, error } = await q; if (error) throw error; return !!data?.length; };
+      const rows = (table: string, col = "id") => supabase.from(table).select(col).eq("org_id", orgId);
+      // every workspace has an address from the start: email is connected once a message came in, or a mailbox is read
+      const [members, invites, received, mailbox, portal, imported, ticket] = await Promise.all([
+        has(rows("memberships", "user_id").limit(2).range(1, 1)), has(rows("invitations").limit(1)), has(rows("mail_inbound").limit(1)),
+        has(rows("email_intake_settings", "org_id").eq("enabled", true)), has(rows("portal_settings", "org_id").eq("enabled", true)), has(rows("imports").neq("status", "undone").limit(1)), has(rows("tickets").limit(1)),
       ]);
-      return { invite: members > 1 || invites > 0, routing: skills > 0 || teams > 0, email: email > 0, kb: kb > 0, field: fields > 0 };
+      return { invite: members || invites, email: received || mailbox, portal, import: imported, ticket };
     },
   });
+}
+
+/** "First 10 minutes" on Home, for the leads of a workspace someone created here. Hidden for good, on every device, by the person who closes it. */
+export function FirstRunChecklist() {
+  const me = useMe();
+  const toast = useToast();
+  const { session } = useSession();
+  const hidden = (session?.user.user_metadata.setup_hidden as string[] | undefined) ?? [];
+  const [off, setOff] = useState(false);
+  const { data: org } = useOrg(me.orgId);
+  const show = me.isLead && !off && !hidden.includes(me.orgId) && !!org?.created_by;
+  const { data: done } = useSteps(me.orgId, show);
   if (!show || !done) return null;
 
   const steps = [
-    { k: "invite", to: "/app/settings/members", title: t("Invite your team"), hint: t("Send personal invite links to colleagues.") },
-    { k: "routing", to: "/app/settings/skills", title: t("Set skills or teams so routing can assign"), hint: t("Tickets go automatically to agents with a matching skill. Until then they wait in the queue and leads assign them by hand.") },
-    { k: "email", to: "/app/email", title: t("Set up email intake"), hint: t("Turn emails to your support address into tickets.") },
-    { k: "kb", to: "/app/kb/new", title: t("Write a first knowledge base article"), hint: t("Answers people find on their own are tickets you don't get.") },
-    { k: "field", to: "/app/fields", title: t("Create a request field"), hint: t("Ask for the details you always need, such as an asset tag or a site.") },
+    { k: "invite", to: "/app/settings/members", title: t("Invite your team"), hint: t("They receive a link by email, or you copy it for them.") },
+    { k: "email", to: "/app/settings/email", title: t("Connect your support email"), hint: t("Forward it to your workspace address: each message becomes a ticket.") },
+    ...(me.role === "admin" ? [{ k: "portal", to: "/app/settings/portal", title: t("Turn on the customer portal"), hint: t("A page where customers ask and follow their requests.") } as const] : []),
+    { k: "import", to: "/app/settings/import", title: t("Bring your data"), hint: t("From a CSV file, Trello or Jira. You can undo it.") },
+    { k: "ticket", to: "/app/tickets/new", title: t("Create a first ticket"), hint: t("See how it is estimated and sent to the right person.") },
   ] as const;
   const left = steps.filter((s) => !done[s.k]).length;
   if (left === 0) return null;
-  const dismiss = () => { try { localStorage.setItem(key, "1"); } catch { /* private mode */ } setOff(true); };
+  const dismiss = async () => {
+    setOff(true);
+    const { error } = await supabase.auth.updateUser({ data: { setup_hidden: [...hidden, me.orgId] } });
+    if (error) { setOff(false); toast(t("Couldn't hide the checklist. Try again."), "bad"); }
+  };
 
   return (
-    <section className="card mb-3 p-5" aria-labelledby="first-run-title">
+    <section className="card mb-6 p-4 sm:p-5" aria-labelledby="first-run-title">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id="first-run-title" className="text-[16px] font-medium">{t("Get your workspace ready")}</h2>
-          <p className="mt-0.5 text-[13.5px] text-mute">{t("{n} of {total} done", { n: steps.length - left, total: steps.length })}</p>
+          <h2 id="first-run-title" className="text-reading font-semibold">{t("Your first 10 minutes")}</h2>
+          <p className="text-body text-mute">{t("{n} of {total} done", { n: steps.length - left, total: steps.length })}</p>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm !px-2" onClick={dismiss} aria-label={t("Hide the setup checklist")} title={t("Hide the setup checklist")}><X size={15} /></button>
+        <IconButton label={t("Hide the setup checklist")} onClick={() => void dismiss()}><X size={15} /></IconButton>
       </div>
-      <ul className="mt-3">
+      <ul className="mt-2 grid gap-x-6 lg:grid-cols-2">
         {steps.map((s) => (
-          <li key={s.k} className="border-t border-line first:border-0">
-            <Link to={s.to} className="flex items-start gap-3 py-3 hover:bg-fg/[.02]">
-              <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border ${done[s.k] ? "border-ink bg-ink text-on-ink" : "border-line"}`} aria-hidden>
+          <li key={s.k}>
+            <Link to={s.to} className="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2.5 hover:bg-fg/[.03]">
+              <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border ${done[s.k] ? "border-ink bg-ink text-on-ink" : "border-line-strong"}`} aria-hidden>
                 {done[s.k] && <Check size={12} />}
               </span>
               <span className="min-w-0">
-                <span className={`block text-[14.5px] ${done[s.k] ? "text-mute line-through" : ""}`}>{s.title}<span className="sr-only">{done[s.k] ? ` (${t("done")})` : ""}</span></span>
-                {!done[s.k] && <span className="block text-[13px] text-mute">{s.hint}</span>}
+                <span className={`block text-body font-medium ${done[s.k] ? "text-mute line-through" : ""}`}>{s.title}{done[s.k] && <span className="sr-only"> ({t("done")})</span>}</span>
+                {!done[s.k] && <span className="block text-small text-mute">{s.hint}</span>}
               </span>
             </Link>
           </li>

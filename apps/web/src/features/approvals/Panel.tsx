@@ -7,8 +7,9 @@ import { ago, usePeople, type Person } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import type { PanelProps } from "../registry";
-import { OPEN, useChain, useDecide, useRequest, type Approval } from "./data";
-import { lastRejection, pickable } from "./lib";
+import { requesterName } from "../contacts/name";
+import { OPEN, useChain, useDecide, useMove, useRequest, type Approval } from "./data";
+import { canWithdraw as mayWithdraw, lastRejection, leadDue, pickable } from "./lib";
 
 export const STATE = {
   waiting: { label: () => t("Waiting for earlier steps"), cls: "border-line-strong text-mute" },
@@ -56,6 +57,47 @@ export function DecisionForm({ a, onDone }: { a: Approval; onDone?: () => void }
   );
 }
 
+/** Hand a pending approval to someone else (its approver or a lead), or withdraw it (canWithdraw in lib.ts). */
+export function MoveApproval({ a, ticket, chain }: {
+  a: Pick<Approval, "id" | "approver_id" | "requested_by">; ticket: { requester_id: string | null; assignee_id: string | null; released_by: string | null }; chain: Parameters<typeof leadDue>[0];
+}) {
+  const me = useMe();
+  const id = useId();
+  const { data: people } = usePeople(me.orgId);
+  const [mode, setMode] = useState<"move" | "withdraw" | null>(null);
+  const [to, setTo] = useState("");
+  const move = useMove(() => setMode(null));
+  const mine = a.approver_id === me.id;
+  const canMove = me.isLead || mine, canWithdraw = mayWithdraw(a, me, ticket, chain, people);
+  if (!canMove && !canWithdraw) return null;
+  if (!mode) {
+    return (
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {canMove && <button type="button" className="btn btn-quiet btn-sm" onClick={() => setMode("move")}>{mine ? t("Ask a colleague instead") : t("Change approver")}</button>}
+        {canWithdraw && <button type="button" className="btn btn-quiet btn-sm" onClick={() => setMode("withdraw")}>{t("Withdraw")}</button>}
+      </div>
+    );
+  }
+  const options = [...(people?.values() ?? [])].filter((p) => ![me.id, ticket.requester_id, a.requested_by, a.approver_id].includes(p.id)).sort((x, y) => x.full_name.localeCompare(y.full_name));
+  return (
+    <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (mode === "withdraw" || to) move.mutate({ id: a.id, to: mode === "withdraw" ? null : to }); }}>
+      {mode === "move" ? (
+        <div>
+          <label className="label !text-[12.5px]" htmlFor={id}>{t("Who approves instead?")}</label>
+          <select id={id} autoFocus required className="field !py-2 text-[14px]" value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="" disabled>{t("Choose a person")}</option>
+            {options.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+        </div>
+      ) : <p className="text-[13.5px] text-mute">{t("This approval is no longer needed: the ticket moves on without it. The ticket history keeps a trace.")}</p>}
+      <div className="flex flex-wrap gap-1.5">
+        <button className="btn btn-solid btn-sm" disabled={move.isPending || (mode === "move" && !to)}>{move.isPending && <Spinner size={12} />}{mode === "move" ? t("Pass on") : t("Withdraw this approval")}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMode(null)}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
 export function ApprovalsPanel({ id, orgId }: PanelProps) {
   const me = useMe();
   const q = useChain(id);
@@ -98,7 +140,7 @@ export function ApprovalsPanel({ id, orgId }: PanelProps) {
               <ul className="space-y-2">
                 {chain.filter((a) => a.step === s).map((a) => {
                   const p = people?.get(a.approver_id);
-                  const mine = a.approver_id === me.id && a.approval_actionable;
+                  const mine = a.approver_id === me.id && a.requested_by !== me.id && a.approval_actionable;
                   return (
                     <li key={a.id} className={clsx("rounded-xl border border-line px-3 py-2.5", mine && "border-rose/40")}>
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -109,6 +151,7 @@ export function ApprovalsPanel({ id, orgId }: PanelProps) {
                       </div>
                       {a.comment && <p className="mt-1.5 whitespace-pre-line text-[13.5px] text-fg/80">“{a.comment}”</p>}
                       {mine && <DecisionForm a={a} />}
+                      {a.decision === "pending" && ticket && <MoveApproval a={a} ticket={ticket} chain={chain} />}
                     </li>
                   );
                 })}
@@ -117,15 +160,16 @@ export function ApprovalsPanel({ id, orgId }: PanelProps) {
           ))}
         </ol>
       )}
-      {asking && ticket && <RequestForm ticketId={id} chain={chain} people={people} requester={ticket.requester_id} onClose={() => setAsking(false)} />}
+      {asking && ticket && <RequestForm ticketId={id} chain={chain} people={people} requester={ticket.requester_id} requesterLabel={requesterName(ticket, people)} onClose={() => setAsking(false)} />}
     </section>
   );
 }
 
-function RequestForm({ ticketId, chain, people, requester, onClose }: {
-  ticketId: string; chain: Approval[]; people: Map<string, Person> | undefined; requester: string; onClose: () => void;
+function RequestForm({ ticketId, chain, people, requester, requesterLabel, onClose }: {
+  ticketId: string; chain: Approval[]; people: Map<string, Person> | undefined; requester: string | null; requesterLabel: string; onClose: () => void;
 }) {
   const id = useId();
+  const me = useMe();
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const current = Math.min(...chain.filter((a) => a.decision === "pending").map((a) => a.step)); // Infinity when none
@@ -135,7 +179,12 @@ function RequestForm({ ticketId, chain, people, requester, onClose }: {
   const request = useRequest(ticketId, onClose);
 
   const needle = q.trim().toLowerCase();
-  const options = pickable([...(people?.values() ?? [])], chain, requester)
+  const isManager = (p: Person | undefined) => p?.role === "manager" || p?.role === "admin";
+  const others = [...(people?.values() ?? [])].filter((p) => p.id !== me.id && p.id !== requester);
+  // after a rejection a manager must be among them; nobody to name (the only one is asking): the database lets it through
+  const needsManager = leadDue(chain, people) && others.some(isManager);
+  const missing = needsManager && !picked.some((uid) => isManager(people?.get(uid)));
+  const options = pickable(others, chain, requester, me.id)
     .filter((p) => (!needle || p.full_name.toLowerCase().includes(needle) || (p.title ?? "").toLowerCase().includes(needle)))
     .sort((a, b) => Number(picked.includes(b.id)) - Number(picked.includes(a.id)) || a.full_name.localeCompare(b.full_name))
     .slice(0, 8);
@@ -144,7 +193,7 @@ function RequestForm({ ticketId, chain, people, requester, onClose }: {
   return (
     <form className="mt-3 space-y-3 rounded-xl border border-line p-3" onSubmit={(e) => {
       e.preventDefault();
-      if (picked.length) request.mutate({ approvers: picked, step });
+      if (picked.length && !missing) request.mutate({ approvers: picked, step });
     }}>
       <div>
         <label className="label !text-[12.5px]" htmlFor={`${id}-q`}>{t("Approvers")}</label>
@@ -158,15 +207,17 @@ function RequestForm({ ticketId, chain, people, requester, onClose }: {
                   <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-fg/[.04]">
                     <input type="checkbox" className="size-4 accent-[var(--color-rose)]" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
                     <Avatar name={p.full_name} color={p.avatar_color} size={22} />
-                    <span className="min-w-0 flex-1 truncate text-[14px]">{p.full_name}{p.title && <span className="text-mute"> · {p.title}</span>}</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px]">{p.full_name}{p.title && <span className="text-mute"> · {p.title}</span>}{needsManager && isManager(p) && <span className="text-mute"> · {t("can approve after a rejection")}</span>}</span>
                   </label>
                 </li>
               ))}
             </ul>
           )}
         </fieldset>
+        {needsManager && <p className="mt-1 px-1 text-[12.5px] text-fg" role="status">{t("This ticket was rejected: name at least one manager or admin among the approvers.")}</p>}
         <p className="mt-1 px-1 text-[12.5px] text-mute">
-          {t("{name} opened this ticket, so they can't approve it. People already in the chain aren't listed.", { name: people?.get(requester)?.full_name ?? t("The requester") })}
+          {requester ? t("{name} opened this ticket, so they can't approve it. People already in the chain aren't listed.", { name: requesterLabel })
+            : t("People already in the chain aren't listed.")}{" "}{t("You can't approve your own request.")}
         </p>
       </div>
       {Number.isFinite(current) && (
@@ -179,7 +230,7 @@ function RequestForm({ ticketId, chain, people, requester, onClose }: {
         </fieldset>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
-        <button className="btn btn-solid btn-sm" disabled={request.isPending || picked.length === 0}>
+        <button className="btn btn-solid btn-sm" disabled={request.isPending || picked.length === 0 || missing}>
           {request.isPending && <Spinner size={12} />}{picked.length > 1 ? t("Ask {n} people", { n: picked.length }) : t("Ask for approval")}
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>{t("Cancel")}</button>

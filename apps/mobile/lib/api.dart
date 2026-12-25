@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'i18n.dart';
@@ -20,12 +22,47 @@ class Me {
 
 Me? me;
 
-/// Same query as the web session: the user's membership, org and profile.
-Future<Me> loadMe() async {
+/// Every workspace the user belongs to, by name.
+List<Me> workspaces = [];
+
+/// Bumped to reload the shell in the remembered workspace.
+final workspaceSwitched = ValueNotifier(0);
+
+String _prefKey(String uid) => 'workspace:$uid';
+
+/// The remembered workspace if the user still belongs to it, else the first one.
+Me? pickWorkspace(List<Me> mine, String? wanted) => mine.where((w) => w.orgId == wanted).firstOrNull ?? mine.firstOrNull;
+
+/// A member's name, else the outside contact's.
+String personName(Map? member, Map? contact) => member?['full_name'] ?? ((contact?['full_name'] ?? '') != '' ? contact!['full_name'] : contact?['email'] ?? '—');
+
+enum Door { open, code, setup }
+
+/// What stands between this sign-in and the data (Postgres refuses it by itself): a code from the authenticator app,
+/// or a workspace that asks for one from someone who has none yet.
+Door doorOf(Map<String, dynamic> security, {required bool hasWorkspace}) => security['state'] == 'code' ? Door.code
+    : !hasWorkspace && ((security['required'] ?? []) as List).any((r) => r['closed'] == true) ? Door.setup : Door.open;
+
+/// Same query as the web session: the user's memberships, orgs and profile. Null when they belong to no workspace.
+Future<Me?> loadMe() async {
   final uid = db.auth.currentUser!.id;
-  final m = await db.from('memberships').select('org_id, role, organizations(name), profiles!memberships_user_id_fkey(full_name)')
-      .eq('user_id', uid).limit(1).single();
-  return me = Me(uid, m['org_id'], m['role'], m['profiles']['full_name'] ?? '', m['organizations']['name'] ?? '');
+  final rows = await db.from('memberships').select('org_id, role, organizations(name), profiles!memberships_user_id_fkey(full_name)').eq('user_id', uid);
+  workspaces = [for (final m in rows) Me(uid, m['org_id'], m['role'], m['profiles']?['full_name'] ?? '', m['organizations']?['name'] ?? '')]
+    ..sort((a, b) => a.orgName.toLowerCase().compareTo(b.orgName.toLowerCase()));
+  return me = pickWorkspace(workspaces, (await SharedPreferences.getInstance()).getString(_prefKey(uid)));
+}
+
+Future<void> switchWorkspace(Me to) async {
+  await (await SharedPreferences.getInstance()).setString(_prefKey(to.id), to.orgId);
+  workspaceSwitched.value++;
+}
+
+/// Back in the app: reload the shell if the user was removed from the workspace on screen.
+Future<void> checkMembership() async {
+  final now = me;
+  if (now == null) return;
+  final still = await db.from('memberships').select('org_id').eq('user_id', now.id).eq('org_id', now.orgId);
+  if (still.isEmpty && me == now) workspaceSwitched.value++;
 }
 
 /// Postgres trigger errors carry human text: strip the prefix and translate, as errorText() does on the web.

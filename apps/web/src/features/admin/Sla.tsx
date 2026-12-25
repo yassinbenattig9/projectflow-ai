@@ -1,3 +1,4 @@
+import { PlanNotice } from "../billing/PlanNotice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { ErrorNote, PriorityTag, useToast } from "../../components/ui";
@@ -69,6 +70,7 @@ export default function Sla() {
 
   return (
     <form onSubmit={submit} className="space-y-6">
+      <PlanNotice feature="sla" />
       <Section title={t("SLA policies")} hint={t("How quickly each priority gets a first reply and a fix, counted from when the ticket is created, in working time when business hours are on; managers are alerted when a deadline is missed.")}>
         <div className="-mx-5 overflow-x-auto md:-mx-6">
           <table className="w-full text-left text-[14px]">
@@ -96,7 +98,7 @@ export default function Sla() {
                         <input type="checkbox" role="switch" className="peer sr-only" checked={rows[p].business}
                           aria-label={t("Count business hours only for {p}", { p: PRIORITY[p].label })} aria-describedby="sla-business-hint"
                           onChange={(e) => set(p, "business", e.target.checked)} />
-                        <span aria-hidden className="h-6 w-10 rounded-full bg-fg/15 transition-colors peer-checked:bg-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-rose" />
+                        <span aria-hidden className="h-6 w-10 rounded-full bg-fg/15 transition-colors peer-checked:bg-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus" />
                         <span aria-hidden className="absolute left-0.5 top-0.5 size-5 rounded-full bg-surface shadow transition-transform peer-checked:translate-x-4" />
                       </label>
                     </td>

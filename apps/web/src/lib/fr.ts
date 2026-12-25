@@ -1,8 +1,38 @@
 /** French UI strings, keyed by the English text. Ticket, project and notification content stays as written. */
 // Each feature keeps its own strings in src/features/<name>/fr.ts (default export); they are merged here.
-const featureStrings = Object.values(import.meta.glob<{ default: Record<string, string> }>("../features/*/fr.ts", { eager: true })).map((m) => m.default);
+// One English word with two French ones takes a context: "Open##verb" (see t() in prefs.tsx). fr.test.ts fails when two files disagree.
+type Dictionary = Record<string, string>;
+const features = Object.entries(import.meta.glob<{ default: Dictionary }>("../features/*/fr.ts", { eager: true })).map(([path, m]) => [path.split("/")[2]!, m.default] as const);
 
-const CORE: Record<string, string> = {
+const CORE: Dictionary = {
+  // same English, other French
+  "Open##verb": "Ouvrir",
+  "Open##one": "Ouvert",
+  "Created##count": "Créés",
+  "Resolved##count": "Résolus",
+  "Dismiss##proposal": "Écarter",
+  "Done##action": "Fait",
+  "Label##field": "Libellé",
+  "Queued##email": "En attente",
+  "From##sender": "De",
+  "On##target": "Sur",
+  "to##change": "vers",
+  "then##keys": "puis",
+  "SLA": "SLA",
+  // components
+  "Close": "Fermer",
+  "Cancel": "Annuler",
+  "Try again": "Réessayer",
+  "{n} result": "{n} résultat",
+  "{n} results": "{n} résultats",
+  "{x} late": "{x} de retard",
+  "{x} left": "reste {x}",
+  "On time": "À l'heure",
+  "Due {date}": "Échéance : {date}",
+  "Couldn't refresh: this may be out of date.": "Actualisation impossible : ces données ne sont peut-être plus à jour.",
+  "Keyboard shortcuts": "Raccourcis clavier",
+  "Single-key shortcuts": "Raccourcis à une touche",
+  "Turn this off if you use voice control, or if keys fire by accident. Shortcuts with {mod} always work.": "Désactivez-les si vous utilisez la commande vocale ou si des touches se déclenchent par erreur. Les raccourcis avec {mod} restent actifs.",
   // shared
   "SLA breached": "SLA dépassé",
   "{n}% of SLA used": "{n} % du SLA consommé",
@@ -68,6 +98,7 @@ const CORE: Record<string, string> = {
   "Assigned": "Assigné",
   "In progress": "En cours",
   "Waiting on you": "En attente de vous",
+  "Awaiting reply": "En attente de réponse",
   "Resolved": "Résolu",
   "Closed": "Clôturé",
   "Cancelled": "Annulé",
@@ -321,7 +352,6 @@ const CORE: Record<string, string> = {
   "added an internal note": "a ajouté une note interne",
   "Resolved in": "Résolu en",
   "Deadline missed": "Échéance manquée",
-  "{x} late": "{x} de retard",
   "Was due {due}. Managers have been alerted.": "Échéance : {due}. Les responsables ont été alertés.",
   "Time left": "Temps restant",
   "{h} hours {m} minutes left": "{h} heures {m} minutes restantes",
@@ -396,7 +426,7 @@ const CORE: Record<string, string> = {
   "Draft": "Brouillon",
   "In review": "En validation",
   "Changes requested": "Modifications demandées",
-  "Approved": "Validé",
+  "Approved": "Approuvé",
   "Rejected": "Refusé",
   "From brief": "Du brief",
   "to backlog.": "au backlog.",
@@ -495,4 +525,12 @@ const CORE: Record<string, string> = {
   "Internal error": "Erreur interne",
 };
 
-export const FR: Record<string, string> = Object.assign({}, CORE, ...featureStrings);
+/** Keys that two dictionaries translate differently: { English: { "core" or feature: French } }. */
+export function conflicts(all: readonly (readonly [string, Dictionary])[] = [["core", CORE], ...features]) {
+  const seen = new Map<string, Dictionary>();
+  for (const [name, dict] of all) for (const [en, fr] of Object.entries(dict)) seen.set(en, { ...seen.get(en), [name]: fr });
+  return Object.fromEntries([...seen].filter(([, by]) => new Set(Object.values(by)).size > 1));
+}
+
+/** Core wins, so a feature can't change a word on every other screen. */
+export const FR: Dictionary = Object.assign({}, ...features.map(([, dict]) => dict), CORE);

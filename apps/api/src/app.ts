@@ -7,15 +7,19 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { aiEnabled, provider, structured, untrusted } from "./lib/ai.js";
 import { admin, body, env, isStaff, role, type Vars } from "./lib/ctx.js";
-import { limit } from "./lib/limits.js";
-import { sweepOrphans } from "./jobs/storage-gc.js";
-import { runEmailIntake } from "./jobs/email-intake.js";
-import { runOutbox } from "./jobs/outbox.js";
+import { runJobs } from "./jobs/runner.js";
+import accountRoutes from "./routes/account.js";
 import adminRoutes from "./routes/admin.js";
 import autopilotRoutes from "./routes/autopilot.js";
+import billingRoutes from "./routes/billing.js";
 import copilotRoutes from "./routes/copilot.js";
 import emailRoutes from "./routes/email.js";
 import kbRoutes from "./routes/kb.js";
+import v1Routes from "./routes/v1.js";
+import webhookRoutes from "./routes/webhooks.js";
+import mailRoutes, { bearerIs } from "./routes/mail.js";
+import portalRoutes from "./routes/portal.js";
+import securityRoutes from "./routes/security.js";
 import { BOUNDS, analysisHeuristic, clamp, clarifyHeuristic, median, triageHeuristic } from "./lib/heuristics.js";
 
 const app = new Hono<{ Variables: Vars }>();
@@ -24,7 +28,8 @@ app.use("*", cors({ origin: env.WEB_ORIGIN.split(","), allowHeaders: ["Authoriza
 
 app.use("*", secureHeaders());
 // AI prompts and copilot threads are text: 1 MB is generous; files go straight to Storage, never through the API
-app.use("*", bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ error: "Request too large" }, 413) }));
+app.use("*", bodyLimit({ maxSize: 1024 * 1024, onError: (c) =>
+  c.json({ error: c.req.path.startsWith("/api/v1") ? { code: "invalid_request", message: "The request is over 1 MB." } : "Request too large" }, 413) }));
 
 app.get("/health", (c) => c.json({ ok: true, ai: aiEnabled(), provider }));
 
@@ -42,9 +47,6 @@ for (const path of ["/ai/*", "/v1/*"]) app.use(path, async (c, next) => {
   }));
   await next();
 });
-
-// per user, per minute and per day, plus a global daily budget; counted in Postgres so all instances share it (lib/limits.ts)
-app.use("/ai/*", async (c, next) => { await limit("ai", c.get("userId")); await next(); });
 
 async function loadTicket(db: SupabaseClient, id: string) {
   const { data } = await db
@@ -71,6 +73,7 @@ app.post("/ai/triage", async (c) => {
 
   const catalog = types.map((t) => `- type_id=${t.id} | ${apps.find((a) => a.id === t.application_id)?.name ?? "General"} › ${t.name}`).join("\n");
   const ai = await structured({
+    org: orgId, user: c.get("userId"), automatic: true,
     model: "fast",
     tool: "triage",
     system:
@@ -115,6 +118,7 @@ app.post("/ai/tickets/:id/estimate", async (c) => {
   const examples = durations.length ? `${durations.join(", ")} minutes` : "";
 
   const ai = await structured({
+    org: t.org_id, user: c.get("userId"), automatic: true,
     model: "fast",
     tool: "estimate",
     system: "You are an IT support lead. Estimate the hands-on minutes needed to resolve the ticket, calibrated on the past examples.",
@@ -142,10 +146,11 @@ app.post("/ai/tickets/:id/summary", async (c) => {
   const t = await loadTicket(db, c.req.param("id"));
   if (!isStaff(await role(db, t.org_id, c.get("userId")))) throw new HTTPException(403, { message: "Staff only" });
   // public thread only: the summary is stored on the ticket, which its requester can read
-  const { data: comments } = await db.from("ticket_comments").select("body, created_at, profiles(full_name)").eq("ticket_id", t.id).eq("is_internal", false).order("created_at");
-  const thread = (comments ?? []).map((m) => `[${m.created_at}] ${(m.profiles as { full_name?: string } | null)?.full_name ?? "?"}: ${m.body}`).join("\n");
+  const { data: comments } = await db.from("ticket_comments").select("body, created_at, contact_id, profiles(full_name)").eq("ticket_id", t.id).eq("is_internal", false).order("created_at");
+  const thread = (comments ?? []).map((m) => `[${m.created_at}] ${m.contact_id ? "Customer" : (m.profiles as { full_name?: string } | null)?.full_name ?? "?"}: ${m.body}`).join("\n");
 
   const ai = await structured({
+    org: t.org_id, user: c.get("userId"),
     model: "fast",
     tool: "summary",
     system: "Summarise a support ticket for the engineer picking it up. Be concrete and brief. Plain text, no markdown.",
@@ -175,6 +180,7 @@ app.post("/ai/tickets/:id/reply", async (c) => {
   const { data: me } = await db.from("profiles").select("full_name").eq("id", c.get("userId")).single();
 
   const ai = await structured({
+    org: t.org_id, user: c.get("userId"),
     model: "balanced",
     tool: "reply",
     system:
@@ -203,6 +209,7 @@ async function ownedProject(db: SupabaseClient, id: string, userId: string) {
 app.post("/ai/projects/:id/clarify", async (c) => {
   const p = await ownedProject(c.get("db"), c.req.param("id"), c.get("userId"));
   const ai = await structured({
+    org: p.org_id, user: c.get("userId"),
     model: "balanced",
     tool: "questions",
     system: "You are a senior business analyst. Ask 3 to 5 precise questions that most reduce uncertainty about scope, users, integrations and constraints.",
@@ -228,6 +235,7 @@ app.post("/ai/projects/:id/analyze", async (c) => {
   const { answers } = await body(c, z.object({ answers: z.array(z.object({ q: z.string().max(500), a: z.string().max(2000) })).max(5).default([]) }));
 
   const ai = await structured({
+    org: p.org_id, user: c.get("userId"),
     model: "deep",
     tool: "analysis",
     maxTokens: 8000,
@@ -281,17 +289,14 @@ app.onError((err, c) => {
 
 // Feature modules: each file in src/routes default-exports `(app) => void`. Listed statically so serverless bundlers include them
 // (app.test.ts fails if a file in src/routes is missing here).
-export const ROUTES = { admin: adminRoutes, autopilot: autopilotRoutes, copilot: copilotRoutes, email: emailRoutes, kb: kbRoutes };
+export const ROUTES = { account: accountRoutes, admin: adminRoutes, autopilot: autopilotRoutes, billing: billingRoutes, copilot: copilotRoutes, email: emailRoutes, kb: kbRoutes, mail: mailRoutes, portal: portalRoutes, security: securityRoutes, v1: v1Routes, webhooks: webhookRoutes };
 for (const register of Object.values(ROUTES)) register(app);
 
-// Scheduled jobs for serverless hosts (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`); the Node server uses timers instead.
-app.get("/cron/jobs", async (c) => {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || c.req.header("Authorization") !== `Bearer ${secret}`) throw new HTTPException(401, { message: "Unauthorized" });
-  const removed = await sweepOrphans();
-  await runEmailIntake();
-  await runOutbox();
-  return c.json({ ok: true, removed });
+// Scheduled jobs for serverless hosts, called with `Authorization: Bearer $CRON_SECRET`: once a day by Vercel's free cron, every
+// minute by pg_cron (docs/EMAIL.md). The Node server runs the same jobs on its own timer.
+app.on(["GET", "POST"], "/cron/jobs", async (c) => {
+  if (!bearerIs(c, process.env.CRON_SECRET)) throw new HTTPException(401, { message: "Unauthorized" });
+  return c.json({ ok: true, ran: await runJobs() });
 });
 
 export default app;

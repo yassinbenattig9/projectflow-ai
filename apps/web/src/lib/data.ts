@@ -11,14 +11,11 @@ export function usePeople(orgId: string) {
     queryKey: ["people", orgId],
     staleTime: 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const rows = await allRows<{ role: Person["role"]; availability: Availability; profiles: Profile }>((a, b) => supabase
         .from("memberships")
         .select("role, availability, profiles!memberships_user_id_fkey(*)")
-        .eq("org_id", orgId);
-      if (error) throw error;
-      const list = (data as unknown as { role: Person["role"]; availability: Availability; profiles: Profile }[]).map(
-        (m) => ({ ...m.profiles, role: m.role, availability: m.availability }),
-      );
+        .eq("org_id", orgId).order("user_id").range(a, b));
+      const list = rows.map((m) => ({ ...m.profiles, role: m.role, availability: m.availability }));
       return new Map(list.map((p) => [p.id, p]));
     },
   });
@@ -30,15 +27,31 @@ export function useCatalog(orgId: string) {
     staleTime: 5 * 60_000,
     queryFn: async () => {
       const [apps, types] = await Promise.all([
-        supabase.from("applications").select("id, name, color").eq("org_id", orgId).eq("is_active", true).order("name"),
-        supabase.from("intervention_types").select("id, name, application_id, default_minutes").eq("org_id", orgId).eq("is_active", true).order("name"),
+        allRows<{ id: string; name: string; color: string }>((a, b) =>
+          supabase.from("applications").select("id, name, color").eq("org_id", orgId).eq("is_active", true).order("name").order("id").range(a, b)),
+        allRows<{ id: string; name: string; application_id: string | null; default_minutes: number }>((a, b) =>
+          supabase.from("intervention_types").select("id, name, application_id, default_minutes").eq("org_id", orgId).eq("is_active", true).order("name").order("id").range(a, b)),
       ]);
-      if (apps.error) throw apps.error;
-      if (types.error) throw types.error;
-      return { apps: apps.data, types: types.data };
+      return { apps, types };
     },
   });
 }
+
+/**
+ * Every row of a query. PostgREST answers at most 1,000 rows and says nothing about the rest, so ask page by page.
+ * Order the query by something unique (add the id last), or rows can repeat or go missing between pages:
+ *   allRows((from, to) => supabase.from("tasks").select("*").eq("org_id", org).order("rank").order("id").range(from, to))
+ */
+export async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...(data as T[]));
+    if ((data as T[]).length < PAGE) return out;
+  }
+}
+const PAGE = 1000;
 
 /** Invalidate the given query keys whenever rows of `table` change (Supabase Realtime respects RLS). */
 export function useLive(table: string, keys: unknown[][], filter?: string) {
@@ -58,29 +71,29 @@ export function useLive(table: string, keys: unknown[][], filter?: string) {
 
 // ─── presentation helpers
 export const STATUS: Record<TicketStatus, { label: string; tone: string }> = {
-  new: { get label() { return t("New"); }, tone: "#8a94a6" },
-  queued: { get label() { return t("Queued"); }, tone: "#e0a13a" },
-  assigned: { get label() { return t("Assigned"); }, tone: "#7f9ccf" },
-  in_progress: { get label() { return t("In progress"); }, tone: "#3e6fd8" },
-  pending_user: { get label() { return t("Waiting on you"); }, tone: "#b07cc6" },
-  resolved: { get label() { return t("Resolved"); }, tone: "#1fa86b" },
-  closed: { get label() { return t("Closed"); }, tone: "#8a94a6" },
-  cancelled: { get label() { return t("Cancelled"); }, tone: "#b8bfcb" },
+  new: { get label() { return t("New"); }, tone: "var(--color-dot-todo)" },
+  queued: { get label() { return t("Queued"); }, tone: "var(--color-dot-queued)" },
+  assigned: { get label() { return t("Assigned"); }, tone: "var(--color-dot-active)" },
+  in_progress: { get label() { return t("In progress"); }, tone: "var(--color-dot-active)" },
+  pending_user: { get label() { return t("Awaiting reply"); }, tone: "var(--color-dot-waiting)" },
+  resolved: { get label() { return t("Resolved"); }, tone: "var(--color-dot-done)" },
+  closed: { get label() { return t("Closed"); }, tone: "var(--color-dot-todo)" },
+  cancelled: { get label() { return t("Cancelled"); }, tone: "var(--color-dot-todo)" },
 };
 export const OPEN_STATUSES: TicketStatus[] = ["new", "queued", "assigned", "in_progress", "pending_user"];
 
 export const PRIORITY: Record<Priority, { label: string; tone: string; weight: number }> = {
-  low: { get label() { return t("Low"); }, tone: "#a0a8b5", weight: 1 },
-  normal: { get label() { return t("Normal"); }, tone: "#5b6576", weight: 2 },
-  high: { get label() { return t("High"); }, tone: "#e0a13a", weight: 3 },
-  critical: { get label() { return t("Critical"); }, tone: "#ff4f6d", weight: 5 },
+  low: { get label() { return t("Low"); }, tone: "var(--color-dot-todo)", weight: 1 },
+  normal: { get label() { return t("Normal"); }, tone: "var(--color-dot-todo)", weight: 2 },
+  high: { get label() { return t("High"); }, tone: "var(--color-dot-queued)", weight: 3 },
+  critical: { get label() { return t("Critical"); }, tone: "var(--color-dot-blocked)", weight: 5 },
 };
 
 export const COLUMNS: { id: TaskStatus; label: string; tone: string }[] = [
-  { id: "todo", get label() { return t("To do"); }, tone: "#7f9ccf" },
-  { id: "in_progress", get label() { return t("In progress"); }, tone: "#3e6fd8" },
-  { id: "blocked", get label() { return t("Blocked"); }, tone: "#ff4f6d" },
-  { id: "done", get label() { return t("Done"); }, tone: "#5fd3a0" },
+  { id: "todo", get label() { return t("To do"); }, tone: "var(--color-dot-todo)" },
+  { id: "in_progress", get label() { return t("In progress"); }, tone: "var(--color-dot-active)" },
+  { id: "blocked", get label() { return t("Blocked"); }, tone: "var(--color-dot-blocked)" },
+  { id: "done", get label() { return t("Done"); }, tone: "var(--color-dot-done)" },
 ];
 
 const units = () => (getLang() === "fr" ? { m: " min", h: " h", d: " j" } : { m: "m", h: "h", d: "d" });
@@ -111,7 +124,21 @@ export function slaState(t: { created_at: string; resolution_due: string | null;
   const end = t.resolved_at ? Date.parse(t.resolved_at) : now;
   const used = Math.max(0, (end - start) / Math.max(1, due - start));
   const done = ["resolved", "closed", "cancelled"].includes(t.status);
-  return { used, breached: end > due, done, tone: end > due ? "#ff4f6d" : used > 0.75 ? "#e0a13a" : "#1fa86b" };
+  return { used, breached: end > due, done, tone: `var(--color-dot-${end > due ? "blocked" : used > 0.75 ? "queued" : "done"})` };
+}
+
+/**
+ * How a ticket stands against its deadline, in words: "2d late", "3h left" (amber near the end), "4d".
+ * For the first reply, pass the ticket with resolution_due / resolved_at set to its first-response times.
+ */
+export function slaText(ticket: Parameters<typeof slaState>[0], now = Date.now()): { text: string; tone: "late" | "soon" | "ok" } | null {
+  const s = slaState(ticket, now);
+  if (!s || (s.done && !ticket.resolved_at)) return null; // cancelled without an end: it is neither on time nor late
+  const m = Math.floor(Math.abs(Date.parse(ticket.resolution_due!) - (ticket.resolved_at ? Date.parse(ticket.resolved_at) : now)) / 60_000);
+  const x = m < 1 ? `<${duration(1)}` : duration(m < 60 ? m : m < 1440 ? m - (m % 60) : m - (m % 1440)); // the largest unit is enough
+  if (s.breached) return { text: t("{x} late", { x }), tone: s.done ? "ok" : "late" };
+  if (s.done || ticket.resolved_at) return { text: t("On time"), tone: "ok" };
+  return m >= 1440 && s.used <= 0.75 ? { text: x, tone: "ok" } : { text: t("{x} left", { x }), tone: s.used > 0.75 ? "soon" : "ok" };
 }
 
 export const ticketRef = (n: number) => `TCK-${String(n).padStart(4, "0")}`;

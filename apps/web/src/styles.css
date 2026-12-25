@@ -1,116 +1,239 @@
+@import "@fontsource-variable/instrument-sans/wght.css";
+@import "@fontsource-variable/newsreader/wght-italic.css";
 @import "tailwindcss";
 
 /* 60 white · 30 navy · 10 rose. Light = the work in front of you; navy = what ProjectFlow already handled. */
 html, body { background: var(--color-paper); color: var(--color-fg); }
 
-@theme {
-  /* scoped tokens: .navy redefines them, so the same utilities read correctly on both sides */
-  --color-paper: #fafafa;
+/* Every text/surface pair below is checked by src/styles.test.ts (4.5:1 text; 3:1 field borders, focus ring, dots).
+   `static`: tokens are also read from TSX as var(--color-dot-…), which Tailwind would otherwise drop as unused. */
+@theme static {
+  /* scoped tokens: html.dark and .navy redefine them, so the same utilities read correctly everywhere */
+  --color-paper: #f6f7f9; /* the page */
+  --color-surface: #ffffff; /* cards, tables, fields */
+  --color-raised: #ffffff; /* menus, dialogs */
   --color-fg: #0e1a2b;
-  --color-line: rgb(14 26 43 / 0.08);
+  --color-mute: #4d5a6d; /* secondary text */
+  --color-dim: #5f697d; /* metadata, placeholders */
+  --color-line: rgb(14 26 43 / 0.08); /* dividers only: too faint to mark a control */
   --color-line-strong: rgb(14 26 43 / 0.16);
-  --color-mute: #5b6576;
-  --color-dim: #667085;
-  --color-surface: #ffffff; /* cards, fields, popovers */
-  --color-ink: #0e1a2b; /* selected fills: active tab, solid button */
+  --color-field-line: #7f8898; /* borders of inputs, selects, checkboxes */
+  --color-ink: #0e1a2b; /* the main button and selected fills */
   --color-on-ink: #ffffff;
-  /* brand colours (dark theme lifts navy so rails stay distinct from the page) */
+  --color-focus: #2f5fd0; /* blue, so focus never looks like an error */
+
+  /* late / errors, due soon, done. Soft = a tint to put the same colour's text on. */
+  --color-bad: #c21c3c;
+  --color-bad-soft: #fdecef;
+  --color-warn: #92400e;
+  --color-warn-soft: #fef3e2;
+  --color-ok: #0e7447;
+  --color-ok-soft: #e8f6ef;
+
+  /* status dots, always next to their label */
+  --color-dot-todo: #748093; /* new, to do, closed, cancelled */
+  --color-dot-queued: #ad7019; /* queued, due soon, high priority */
+  --color-dot-active: #3e6fd8; /* assigned, in progress */
+  --color-dot-waiting: #8e5bb0; /* waiting on the requester */
+  --color-dot-done: #188a59;
+  --color-dot-blocked: #d92546; /* blocked, late, critical */
+
+  /* brand */
   --color-navy: #0e1a2b;
   --color-navy-2: #16253a;
-  --color-rose: #ff4f6d;
-  --color-rose-ink: #d6284a; /* rose dark enough for text on white */
+  --color-rose: #ff4f6d; /* logo and large marks; never under white text (3.2:1) */
+  --color-rose-solid: #d92546; /* under white text: destructive, Critical, counts, landing CTA */
+  --color-rose-solid-hover: #b91f3e;
+  --color-rose-ink: #c21c3c; /* rose as text */
   --color-rose-soft: rgb(255 79 109 / 0.1);
-  --color-ok: #14915b;
-  --color-warn: #b45309;
-  --color-bad: #d6284a;
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
-  --font-mono: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, "Times New Roman", serif;
+  --font-mono: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* the app's five sizes: text-micro … text-title */
+  --text-micro: 11px; /* counts, keyboard hints */
+  --text-micro--line-height: 16px;
+  --text-micro--font-weight: 500;
+  --text-small: 12px; /* metadata, table headers */
+  --text-small--line-height: 16px;
+  --text-body: 13px; /* tables, controls, nav */
+  --text-body--line-height: 20px;
+  --text-reading: 15px; /* descriptions, replies, articles */
+  --text-reading--line-height: 24px;
+  --text-title: 20px; /* page and ticket titles */
+  --text-title--line-height: 28px;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.02em;
+
+  /* rounded-md (6) chips · rounded-lg (8) buttons and fields · rounded-xl (12) cards and dialogs · full: avatars, counts */
+  --radius-2xl: 12px; /* old cards and popovers join the 12px step */
+
+  --shadow-menu: 0 8px 24px -8px rgb(14 26 43 / 0.18);
+  --shadow-dialog: 0 24px 64px -16px rgb(14 26 43 / 0.32);
+
+  --spacing-control: 2rem; /* h-control, size-control: 32px, 44px on touch (below) */
+  --spacing-topbar: 3rem; /* height of the app's top bar; sticky things sit under it */
+
+  /* duration-hover, duration-menu, duration-drawer */
+  --transition-duration-hover: 120ms;
+  --transition-duration-menu: 180ms;
+  --transition-duration-drawer: 240ms;
+  --default-transition-duration: 120ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-rise: rise 0.7s var(--ease-out-expo) both;
+  --animate-rise: rise 0.24s var(--ease-out-expo) both;
+  --animate-pop: pop 0.18s var(--ease-out-expo) both;
   --animate-fade: fade 0.6s ease both;
 
-  @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 }
 
+/* the design audit's names for the same roles; `inline` keeps them scoped to html.dark and .navy */
+@theme inline {
+  --color-canvas: var(--color-paper);
+  --color-primary: var(--color-ink);
+  --color-on-primary: var(--color-on-ink);
+}
+
 @layer base {
+  @media (pointer: coarse) {
+    :root { --spacing-control: 2.75rem; }
+    /* under 16px, iOS zooms the page when a field takes focus. !important in this layer beats a text-[13px] utility. */
+    input, textarea, select { font-size: 16px !important; }
+  }
+  html:has(dialog:modal) { overflow: hidden; } /* the page doesn't scroll behind a dialog */
   html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; overflow-x: clip; }
   body { font-family: var(--font-sans); }
-  h1, h2, h3 { letter-spacing: -0.03em; }
+  h1, h2, h3 { letter-spacing: -0.02em; }
   ::selection { background: rgb(255 79 109 / 0.22); }
-  :focus-visible { outline: 2px solid var(--color-rose); outline-offset: 2px; border-radius: 6px; }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 6px; }
   * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--color-fg) 20%, transparent) transparent; }
   input, textarea, select, button { font: inherit; letter-spacing: inherit; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-ink); }
   .tabular, .font-mono { font-variant-numeric: tabular-nums; }
 }
 
 @layer components {
   /* dark theme: the workspace goes deep navy, rails a step lighter, selections flip to white */
   html.dark {
-    --color-paper: #0a111c;
+    --color-paper: #0b131f;
+    --color-surface: #131e2e;
+    --color-raised: #1a2739;
     --color-fg: #e8ecf2;
+    --color-mute: #a3afc2;
+    --color-dim: #93a0b5;
     --color-line: rgb(255 255 255 / 0.08);
     --color-line-strong: rgb(255 255 255 / 0.16);
-    --color-mute: #9aa6ba;
-    --color-dim: #8592a8;
-    --color-surface: #111b2a;
+    --color-field-line: #73829a;
     --color-ink: #e8ecf2;
-    --color-on-ink: #0a111c;
+    --color-on-ink: #0b131f;
+    --color-focus: #7fa6ff;
+    --color-bad: #ff8a9d;
+    --color-bad-soft: rgb(255 138 157 / 0.14);
+    --color-warn: #f2b45a;
+    --color-warn-soft: rgb(242 180 90 / 0.14);
+    --color-ok: #5fd3a0;
+    --color-ok-soft: rgb(95 211 160 / 0.14);
+    --color-dot-todo: #8d99ac;
+    --color-dot-queued: #d9982f;
+    --color-dot-active: #6a93ee;
+    --color-dot-waiting: #b07cc6;
+    --color-dot-done: #2fb97b;
+    --color-dot-blocked: #ff4f6d;
     --color-navy: #15233a;
     --color-navy-2: #1c2d48;
-    --color-rose-ink: #ff7a90;
+    --color-rose-ink: #ff8a9d;
     --color-rose-soft: rgb(255 79 109 / 0.16);
-    --color-ok: #5fd3a0;
-    --color-warn: #f2b45a;
-    --color-bad: #ff7a90;
     color-scheme: dark;
   }
 
   .navy {
     --color-paper: var(--color-navy);
+    --color-surface: var(--color-navy-2);
+    --color-raised: var(--color-navy-2);
     --color-fg: #ffffff;
-    --color-ink: #ffffff;
-    --color-on-ink: #0e1a2b;
+    --color-mute: #a8b3c7;
+    --color-dim: #9ba7bc;
     --color-line: rgb(255 255 255 / 0.09);
     --color-line-strong: rgb(255 255 255 / 0.18);
-    --color-mute: #a8b3c7;
-    --color-dim: #94a0b6;
-    --color-ok: #5fd3a0;
+    --color-field-line: #7f8ea6;
+    --color-ink: #ffffff;
+    --color-on-ink: #0e1a2b;
+    --color-focus: #7fa6ff;
+    --color-bad: #ff8a9d;
+    --color-bad-soft: rgb(255 138 157 / 0.14);
     --color-warn: #f2b45a;
-    --color-bad: #ff7a90;
-    --color-rose-ink: #ff7a90;
+    --color-warn-soft: rgb(242 180 90 / 0.14);
+    --color-ok: #5fd3a0;
+    --color-ok-soft: rgb(95 211 160 / 0.14);
+    --color-dot-todo: #8d99ac;
+    --color-dot-queued: #d9982f;
+    --color-dot-active: #6a93ee;
+    --color-dot-waiting: #b07cc6;
+    --color-dot-done: #2fb97b;
+    --color-dot-blocked: #ff4f6d;
+    --color-rose-ink: #ff8a9d;
     background: var(--color-navy); color: #f1f3f7; color-scheme: dark;
   }
 
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; height: 2.5rem; padding: 0 1.1rem;
-    border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; border: 1px solid transparent;
-    transition: background .2s, border-color .2s, color .2s, transform .15s; user-select: none; }
-  .btn:active { transform: scale(0.98); }
-  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  /* one main button per view: btn-solid. btn-danger (old name btn-rose) = destructive, or the landing CTA. */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; height: var(--spacing-control); padding: 0 .75rem;
+    border-radius: 8px; font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; cursor: pointer; border: 1px solid transparent;
+    transition: background var(--transition-duration-hover), border-color var(--transition-duration-hover), color var(--transition-duration-hover); user-select: none; }
   .btn-solid { background: var(--color-ink); color: var(--color-on-ink); }
-  .btn-solid:hover:not(:disabled) { background: color-mix(in oklab, var(--color-ink) 86%, var(--color-paper)); }
-  .btn-rose { background: var(--color-rose); color: #fff; }
-  .btn-rose:hover:not(:disabled) { background: #f23e5e; }
+  .btn-solid:hover { background: color-mix(in oklab, var(--color-ink) 86%, var(--color-paper)); }
+  .btn-rose, .btn-danger { background: var(--color-rose-solid); color: #fff; }
+  .btn-rose:hover, .btn-danger:hover { background: var(--color-rose-solid-hover); }
   .btn-ghost { background: transparent; color: var(--color-fg); border-color: var(--color-line-strong); }
-  .btn-ghost:hover:not(:disabled) { border-color: var(--color-fg); }
-  .btn-sm { height: 2rem; padding: 0 .8rem; font-size: 13px; }
+  .btn-ghost:hover { border-color: var(--color-field-line); background: color-mix(in oklab, var(--color-fg) 4%, transparent); }
   .btn-quiet { color: var(--color-mute); background: transparent; font-weight: 500; }
-  .btn-quiet:hover:not(:disabled) { color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 6%, transparent); }
+  .btn-quiet:hover { color: var(--color-fg); background: color-mix(in oklab, var(--color-fg) 6%, transparent); }
+  .btn-sm { height: 1.75rem; padding: 0 .625rem; border-radius: 6px; }
+  /* landing, sign-in and first-run pages use h-11 / h-12 buttons: larger text to go with the size */
+  .btn:is(.h-11, .h-12) { font-size: 15px; padding-inline: 1.25rem; }
+  .btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: color-mix(in oklab, var(--color-fg) 6%, transparent); color: var(--color-mute); border-color: transparent; cursor: not-allowed; }
+  .btn-icon { width: var(--spacing-control); padding: 0; }
+  .btn-icon.btn-sm { width: 1.75rem; }
 
-  .card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 16px; }
+  .card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 12px; }
   .navy .card { background: rgb(255 255 255 / 0.05); }
-  .field { width: 100%; background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 12px; padding: .7rem .85rem;
-    color: var(--color-fg); font-size: 15px; transition: border-color .2s, box-shadow .2s; }
+  .field { width: 100%; min-height: var(--spacing-control); background: var(--color-surface); border: 1px solid var(--color-field-line); border-radius: 8px; padding: .3125rem .625rem;
+    color: var(--color-fg); font-size: 13px; line-height: 20px; transition: border-color var(--transition-duration-hover), box-shadow var(--transition-duration-hover); }
   .navy .field { background: rgb(255 255 255 / 0.06); }
-  .field::placeholder { color: var(--color-dim); }
-  .field:focus { outline: none; border-color: var(--color-rose); box-shadow: 0 0 0 3px rgb(255 79 109 / .18); }
-  .label { display: block; font-size: 13.5px; font-weight: 500; margin-bottom: .4rem; }
-  .eyebrow { font-size: 12.5px; letter-spacing: .02em; color: var(--color-mute); }
+  .field::placeholder { color: var(--color-dim); opacity: 1; }
+  .field:hover:not(:disabled) { border-color: var(--color-mute); }
+  .field:focus { outline: none; border-color: var(--color-focus); box-shadow: 0 0 0 1px var(--color-focus), 0 0 0 4px color-mix(in oklab, var(--color-focus) 20%, transparent); }
+  .field:disabled { background: color-mix(in oklab, var(--color-fg) 4%, transparent); color: var(--color-mute); border-color: var(--color-line-strong); cursor: not-allowed; }
+  .field[aria-invalid="true"] { border-color: var(--color-bad); }
+  form:has(.btn:is(.h-11, .h-12)) .field { min-height: 2.75rem; font-size: 15px; padding-inline: .75rem; }
+  /* native select, our chevron; `select-line` gives the look to a select that isn't a .field */
+  select:is(.field, .select-line):not([multiple], [size]) { appearance: none; padding-right: 2rem; text-overflow: ellipsis; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%237f8ea6' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right .625rem center; background-size: 12px; }
+  select.field option { background: var(--color-raised); color: var(--color-fg); }
+  .label { display: block; font-size: 13px; line-height: 20px; font-weight: 500; margin-bottom: .25rem; }
+  .eyebrow { font-size: 12px; line-height: 16px; color: var(--color-mute); }
   .serif-em { font-family: var(--font-serif); font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
 
-  .skeleton { --s: color-mix(in oklab, var(--color-fg) 5%, transparent); background: linear-gradient(90deg, var(--s) 0%, color-mix(in oklab, var(--color-fg) 10%, transparent) 50%, var(--s) 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 12px; }
+  /* Segmented control. The component is <Segmented>; put the class on a <nav> of links or a tablist to get the same look. */
+  .seg { display: flex; width: fit-content; height: var(--spacing-control); padding: 2px; border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-surface); }
+  .seg > * { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; padding: 0 .625rem; border-radius: 6px; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; color: var(--color-mute);
+    transition: background var(--transition-duration-hover), color var(--transition-duration-hover); }
+  .seg > *:hover { color: var(--color-fg); }
+  .seg > :is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"], [aria-current="page"]) { background: var(--color-ink); color: var(--color-on-ink); }
+
+  .kbd { display: inline-flex; min-width: 1.125rem; height: 1.125rem; align-items: center; justify-content: center; padding: 0 .25rem; border: 1px solid var(--color-line-strong); border-radius: 4px;
+    font-family: var(--font-sans); font-size: 11px; font-weight: 500; line-height: 1; color: inherit; }
+
+  .skeleton { --s: color-mix(in oklab, var(--color-fg) 5%, transparent); background: linear-gradient(90deg, var(--s) 0%, color-mix(in oklab, var(--color-fg) 10%, transparent) 50%, var(--s) 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 8px; }
   @keyframes shimmer { to { background-position: -200% 0; } }
+
+  @media (pointer: coarse) {
+    .btn-sm, .btn-icon.btn-sm { height: var(--spacing-control); }
+    .btn-icon.btn-sm { width: var(--spacing-control); }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

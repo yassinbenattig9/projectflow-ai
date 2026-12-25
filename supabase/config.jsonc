@@ -190,7 +190,7 @@
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["http://localhost:5173/reset-password", "http://localhost:5173/invite/**", "http://localhost:5174/reset-password", "http://localhost:5174/invite/**"],
+    "additional_redirect_urls": ["http://localhost:5173/**", "http://localhost:5174/**"],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.
@@ -209,7 +209,7 @@
     // Allow/disallow testing manual linking of accounts
     "enable_manual_linking": false,
     // Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-    "minimum_password_length": 6,
+    "minimum_password_length": 10,
     // Passwords that do not meet the following requirements will be rejected as weak. Supported values
     // are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
     "password_requirements": "",
@@ -246,7 +246,7 @@
     // Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
     // "captcha": {
     //   "enabled": true,
-    //   "provider": "hcaptcha",
+    //   "provider": "turnstile", // the web app needs VITE_TURNSTILE_SITE_KEY
     //   "secret": ""
     // },
 
@@ -263,7 +263,7 @@
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
       // they signed in with a one-time password, magic link, or recovery link.
-      // "require_current_password": true,
+      "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
       "max_frequency": "1s",
       // Number of characters used in the email OTP.
@@ -336,17 +336,17 @@
     // },
 
     // This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
-    // "hook": {
-    //   "before_user_created": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://postgres/auth/before-user-created-hook"
-    //   },
-    //   // This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
-    //   "custom_access_token": {
-    //     "enabled": true,
-    //     "uri": "pg-functions://<database>/<schema>/<hook_name>"
-    //   }
-    // },
+    // Failed passwords and codes go to the audit log. Hosted: Team plan (docs/SECURITY.md); before_user_created and custom_access_token are not used.
+    "hook": {
+      "password_verification_attempt": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/auth_attempt_hook"
+      },
+      "mfa_verification_attempt": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/auth_attempt_hook"
+      }
+    },
 
     // Multi-factor-authentication is available to Supabase Pro plan.
     "mfa": {
@@ -355,8 +355,8 @@
 
       // Control MFA via App Authenticator (TOTP)
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false
+        "enroll_enabled": true,
+        "verify_enabled": true
       },
 
       // Configure MFA via Phone Messaging
@@ -379,6 +379,18 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
+      // "Continue with Google / Microsoft": set enabled and the two variables, and VITE_AUTH_GOOGLE / VITE_AUTH_MICROSOFT for the web build.
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
+        "skip_nonce_check": false
+      },
+      "azure": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_AZURE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_AZURE_SECRET)"
+      },
       "apple": {
         "enabled": false,
         "client_id": "",

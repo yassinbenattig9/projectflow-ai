@@ -64,8 +64,8 @@ class _TicketDetailState extends State<TicketDetail> {
   Future<void> load() async {
     try {
       final tk = await db.from('tickets').select('*, applications(name), intervention_types(name), '
-          'requester:profiles!tickets_requester_id_fkey(full_name), assignee:profiles!tickets_assignee_id_fkey(full_name)').eq('id', widget.id).single();
-      final cs = await db.from('ticket_comments').select('id, body, is_internal, created_at, author_id, profiles(full_name)')
+          'requester:profiles!tickets_requester_id_fkey(full_name), contact:contacts(full_name, email), assignee:profiles!tickets_assignee_id_fkey(full_name)').eq('id', widget.id).single();
+      final cs = await db.from('ticket_comments').select('id, body, is_internal, created_at, author_id, profiles!ticket_comments_author_id_fkey(full_name), contact:contacts(full_name, email)')
           .eq('ticket_id', widget.id).order('created_at');
       final ts = await db.from('tasks').select('id, title, status, priority, due_date').eq('ticket_id', widget.id).order('created_at');
       if (mounted) setState(() { ticket = tk; comments = cs; tasks = ts; error = null; });
@@ -209,9 +209,9 @@ class _TicketDetailState extends State<TicketDetail> {
                     ])),
                   ],
                   sliver(SectionLabel(t('Conversation'))),
-                  sliver(_Bubble(name: tk['requester']?['full_name'] ?? '', when: _when(tk['created_at']),
+                  sliver(_Bubble(name: personName(tk['requester'], tk['contact']), when: _when(tk['created_at']),
                       body: (tk['description'] ?? '').isEmpty ? t('No description.') : tk['description'], mine: tk['requester_id'] == me!.id)),
-                  for (final c in comments) sliver(_Bubble(name: c['profiles']?['full_name'] ?? '', when: _when(c['created_at']), body: c['body'] ?? '',
+                  for (final c in comments) sliver(_Bubble(name: personName(c['profiles'], c['contact']), when: _when(c['created_at']), body: c['body'] ?? '',
                       mine: c['author_id'] == me!.id, internal: c['is_internal'] == true)),
                   sliver(const SizedBox(height: 24)),
                 ],
@@ -300,7 +300,7 @@ class _Facts extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: InsetGroup(indent: 16, children: [
         if (sla != null) row(sla.label, sla.value, tone: sla.tone),
-        row(t('Requester'), tk['requester']?['full_name'] ?? '—'),
+        row(t('Requester'), personName(tk['requester'], tk['contact'])),
         row(t('Assignee'), tk['assignee']?['full_name'] ?? t('Unassigned')),
         if (app != null || type != null) row(t('Application'), [?app, ?type].join(' · ')),
         row(t('Opened'), when(tk['created_at'])),

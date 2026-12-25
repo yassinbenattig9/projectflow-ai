@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, X } from "../../components/icons";
+import { createContext, useContext, type ReactNode } from "react";
+import { Check } from "../../components/icons";
 import { Spinner } from "../../components/ui";
+import { allRows } from "../../lib/data";
 import { getLang, t } from "../../lib/prefs";
 import { errorText, supabase } from "../../lib/supabase";
 import type { Availability, Role } from "../../lib/types";
@@ -34,7 +35,7 @@ export const availabilityLabel = (a: Availability) => cap(t(a.replace("_", " "))
 /** Pick the singular or plural form already translated by the caller: French uses the singular for 0 and 1. */
 export const plural = (n: number, one: string, many: string) => ((getLang() === "fr" ? n < 2 : n === 1) ? one : many);
 export const AVAILABILITY_TONE: Record<Availability, string> = {
-  available: "#1fa86b", busy: "#e0a13a", away: "#8a94a6", on_leave: "#b07cc6", offline: "#b8bfcb",
+  available: "var(--color-dot-done)", busy: "var(--color-dot-queued)", away: "var(--color-dot-todo)", on_leave: "var(--color-dot-waiting)", offline: "var(--color-dot-todo)",
 };
 
 /** Our migration's messages that carry a value (raise exception '... % ...'); errorText() translates the fixed ones. */
@@ -63,68 +64,28 @@ export interface Member {
 export function useMembers(orgId: string) {
   return useQuery({
     queryKey: ["admin", "members", orgId],
-    queryFn: async () => (await must(supabase.from("memberships")
+    queryFn: () => allRows<Member>((a, b) => supabase.from("memberships")
       .select("user_id, role, availability, capacity_points, profiles!memberships_user_id_fkey(full_name, title, avatar_color)")
-      .eq("org_id", orgId))) as unknown as Member[],
+      .eq("org_id", orgId).order("user_id").range(a, b)),
     select: (rows) => [...rows].sort((a, b) => a.profiles.full_name.localeCompare(b.profiles.full_name)),
   });
 }
 
-/** Native <dialog>: focus is trapped while open and returns to the trigger on close; Esc closes. */
-export function Modal({ open, onClose, title, children, footer, wide }: {
-  open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
-  return (
-    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} aria-labelledby="modal-title"
-      className={clsx("m-auto w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-[0_40px_100px_-30px_rgb(14_26_43/.55)] backdrop:bg-[rgb(10_17_28/.45)]",
-        wide ? "max-w-[560px]" : "max-w-[440px]")}>
-      {open && (
-        <div className="animate-rise">
-          <div className="flex items-start justify-between gap-4 px-6 pt-5">
-            <h2 id="modal-title" className="text-[18px] font-medium tracking-[-0.02em]">{title}</h2>
-            <button className="btn btn-quiet btn-sm -mr-2 !px-2" onClick={onClose} aria-label={t("Close")}><X size={15} /></button>
-          </div>
-          <div className="px-6 py-4">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>}
-        </div>
-      )}
-    </dialog>
-  );
-}
+/** The shared dialog and confirmation, under the names the settings pages already use. */
+export { Dialog as Modal, useConfirm } from "../../components/ui";
 
-interface ConfirmOpts { title: string; body?: ReactNode; action: string; danger?: boolean }
-/** `const [confirm, dialog] = useConfirm()`; render `dialog`, then `if (await confirm({...}))`. */
-export function useConfirm() {
-  const [state, setState] = useState<(ConfirmOpts & { resolve: (ok: boolean) => void }) | null>(null);
-  const ask = useCallback((o: ConfirmOpts) => new Promise<boolean>((resolve) => setState({ ...o, resolve })), []);
-  const done = (ok: boolean) => { state?.resolve(ok); setState(null); };
-  const dialog = (
-    <Modal open={!!state} onClose={() => done(false)} title={state?.title ?? ""}
-      footer={<>
-        <button className="btn btn-ghost" onClick={() => done(false)}>{t("Cancel")}</button>
-        <button className={clsx("btn", state?.danger ? "btn-rose" : "btn-solid")} onClick={() => done(true)} autoFocus>{state?.action}</button>
-      </>}>
-      <div className="text-[14.5px] text-mute">{state?.body}</div>
-    </Modal>
-  );
-  return [ask, dialog] as const;
-}
+/** The name of the page on screen: a block with the same one doesn't repeat it. */
+export const PageName = createContext("");
 
 /** A titled settings block: what it is on the left (or top), the controls on the right. */
 export function Section({ title, hint, children, actions }: { title: string; hint?: ReactNode; children: ReactNode; actions?: ReactNode }) {
+  const named = useContext(PageName) === title;
   return (
     <section className="card p-5 md:p-6" aria-label={title}>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[17px] font-medium tracking-[-0.02em]">{title}</h2>
-          {hint && <p className="mt-1 max-w-xl text-[13.5px] text-mute">{hint}</p>}
+          {!named && <h2 className="mb-1 text-reading font-semibold">{title}</h2>}
+          {hint && <p className="max-w-xl text-[13.5px] text-mute">{hint}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
@@ -161,7 +122,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
       </span>
       <span className="relative mt-0.5 inline-flex shrink-0">
         <input type="checkbox" role="switch" className="peer sr-only" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-        <span aria-hidden className="h-6 w-10 rounded-full bg-fg/15 transition-colors peer-checked:bg-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-rose" />
+        <span aria-hidden className="h-6 w-10 rounded-full bg-fg/15 transition-colors peer-checked:bg-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus" />
         <span aria-hidden className="absolute left-0.5 top-0.5 size-5 rounded-full bg-surface shadow transition-transform peer-checked:translate-x-4" />
       </span>
     </label>

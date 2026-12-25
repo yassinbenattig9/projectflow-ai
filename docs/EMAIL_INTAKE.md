@@ -1,5 +1,7 @@
 # Email intake
 
+This page is about reading an existing mailbox through an MCP server (self-hosting). For the hosted setup, with one address per workspace, see [EMAIL.md](EMAIL.md).
+
 The API reads a support mailbox through an **MCP server** and turns emails into tickets. ProjectFlow is the MCP *client*, so any provider with an MCP server works (Gmail, Outlook / Microsoft 365, an IMAP bridge). Mail account credentials stay in that server's own configuration; ProjectFlow's database never holds them.
 
 ## What happens to an email
@@ -20,7 +22,7 @@ Every `EMAIL_INTAKE_INTERVAL_MIN` minutes (and when a lead clicks **Check now** 
 | Unknown sender, low confidence, auto-create off, a reply from someone who can't post on the ticket, or a member's address that could not be verified ("Sender could not be verified") | Kept for a lead (`needs_review`) | leads: "Email to review: subject" |
 | Not a request | Kept for audit (`ignored`) | nobody |
 
-On *Email intake*, leads see the processed emails with a verdict, the reason and a link to the ticket, and can **Create ticket** (filed as the sender if they are a member, otherwise as the lead) or **Ignore**. An ignored email can still become a ticket later.
+On *Email intake*, leads see the processed emails with a verdict, the reason and a link to the ticket, and can **Create ticket** (filed as the sender if they are a member, otherwise as a contact) or **Ignore**. An ignored email can still become a ticket later.
 
 Messages our outbox sent, and mail from the server's own sending address (`EMAIL_MCP_<NAME>_FROM`), are never read back (see *Loop safety*).
 
@@ -158,7 +160,7 @@ Server support: Gmail's `read_email` (gongrzhe 1.1.11) returns no authentication
 ## Known limits
 
 - One MCP server per API instance; organisations are separated by mailbox label.
-- The timer runs in-process (like the file cleanup): with several API instances, move it to one scheduled job.
+- With many workspaces a pass stops when its time is up; the next one starts with those checked longest ago.
 - A message that fails is retried only while the server still lists it after the cursor.
 - Plain-text listings are split on `ID:` lines; servers returning JSON are parsed exactly.
 - Replies are plain text (the comment as written); no HTML templates, notifications or bulk mail by email.

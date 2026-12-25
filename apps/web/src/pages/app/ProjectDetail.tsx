@@ -1,26 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Arrow, Check, Sparkle, X } from "../../components/icons";
-import { AiBadge, Avatar, ErrorNote, Page, PriorityTag, Spinner, Split, useToast } from "../../components/ui";
-import { COLUMNS, useLive, usePeople } from "../../lib/data";
-import { locale, t, usePrefs } from "../../lib/prefs";
+import { AiBadge, Avatar, ErrorNote, Page, PriorityTag, Spinner, Split, useConfirm, useToast } from "../../components/ui";
+import { COLUMNS, allRows, useLive, usePeople } from "../../lib/data";
+import { lazyPage } from "../../lib/lazyPage";
+import { t, usePrefs } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { api, errorText, supabase } from "../../lib/supabase";
 import type { Analysis, Project, Task } from "../../lib/types";
 import { TaskBoard } from "./Board";
 import { PROJECT_STATUS, ProjectStatusPill } from "./Projects";
-import { useOverview, useTasks, type ProjectLite, type WorkProjectStatus } from "../../features/work/data";
-import { FilterBar, useFilters } from "../../features/work/Filters";
-import { applyFilters } from "../../features/work/lib";
+import { useOverview, useSprints, type ProjectLite, type WorkProjectStatus } from "../../features/work/data";
+import { DisplayMenu, FilterBar } from "../../features/work/Filters";
 import { ListView } from "../../features/work/ListView";
-import { MilestonesTab, ProjectOverview } from "../../features/work/ProjectWork";
+import { MilestonesTab, ProjectOverview, useCanManage } from "../../features/work/ProjectWork";
+import { SaveTemplate } from "../../features/work/SaveTemplate";
 import { TaskDrawerHost } from "../../features/work/TaskDrawer";
 import { TimelineView } from "../../features/work/TimelineView";
-import { HealthPill } from "../../features/work/ui";
+import { HealthPill, shortDate } from "../../features/work/ui";
 
 type FullProject = Omit<Project, "status"> & { status: WorkProjectStatus; start_date: string | null; target_date: string | null; health_override: ProjectLite["health_override"]; health_note: string | null };
+const Sprints = lazyPage(() => import("../../features/work/Sprints"));
 const RUNNING: WorkProjectStatus[] = ["approved", "in_progress", "on_hold", "done", "cancelled"];
 
 function Mermaid({ code }: { code: string }) {
@@ -138,14 +140,16 @@ export default function ProjectDetail() {
   useLive("tasks", [["project-tasks", id]], `project_id=eq.${id}`);
   const [comment, setComment] = useState("");
   const [showAssistant, setShowAssistant] = useState(false);
+  const [confirm, dialog] = useConfirm();
 
   const { data: p, isPending } = useQuery({
     queryKey: key,
     queryFn: async () => (await supabase.from("projects").select("*").eq("id", id).maybeSingle()).data as FullProject | null,
   });
   const { data: tasks = [] } = useQuery({
-    queryKey: ["project-tasks", id],
-    queryFn: async () => (await supabase.from("tasks").select("*").eq("project_id", id).order("rank")).data as Task[],
+    queryKey: ["project-tasks", id], enabled: !!p && (!RUNNING.includes(p.status) || !!p.ai_analysis), // for the plan only
+
+    queryFn: () => allRows<Task>((a, b) => supabase.from("tasks").select("*").eq("project_id", id).order("rank").order("id").range(a, b)),
   });
 
   const decide = useMutation({
@@ -153,7 +157,7 @@ export default function ProjectDetail() {
       if (to === "start") {
         const { data, error } = await supabase.rpc("start_project", { p_project: id });
         if (error) throw new Error(errorText(error));
-        return t("Approved. {n} tasks added to the board.", { n: data as number });
+        return p?.ai_analysis ? t("Approved. {n} tasks added to the board.", { n: data as number }) : t("Approved. The project has started.");
       }
       const { error } = await supabase.from("projects").update({ status: to, ...(to !== "in_review" ? { decision_comment: comment.trim() || null } : {}) }).eq("id", id);
       if (error) throw new Error(errorText(error));
@@ -189,7 +193,7 @@ export default function ProjectDetail() {
         <section aria-label={t("Your decision")}>
           <p className="eyebrow mb-1">{t("Your decision")}</p>
           <h2 className="text-[24px] font-medium tracking-[-0.03em]">{t("Approve this plan?")}</h2>
-          <p className="mt-1 text-[14px] text-mute">{t("Approving creates every task on the team board.")}</p>
+          <p className="mt-1 text-[14px] text-mute">{a ? t("Approving creates every task on the team board.") : t("Approving starts the project with the tasks listed here.")}</p>
         </section>
       ) : (
         <>
@@ -220,13 +224,13 @@ export default function ProjectDetail() {
           </ul>
         </section>
       )}
-      {!a && <p className="mt-4 text-[14px] text-mute">{t("No plan yet: the owner drafts one with the project assistant before sending it for review.")}</p>}
+      {!a && !tasks.length && !decision && <p className="mt-4 text-[14px] text-mute">{p.status === "in_review" ? t("A manager decides before work starts.") : t("No plan yet: the owner drafts one with the project assistant before sending it for review.")}</p>}
       {decision && (
         <div className="mt-6">
           <label htmlFor="decision-comment" className="eyebrow mb-2 block">{t("Comment for {name}", { name: owner?.full_name.split(" ")[0] ?? t("the owner") })}</label>
           <textarea id="decision-comment" className="field min-h-[96px] text-[14.5px]" placeholder={t("Required to reject or request changes")} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
           <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn btn-rose" onClick={() => decide.mutate("start")} disabled={decide.isPending}><Check size={15} /> {t("Approve and create tasks")}</button>
+            <button className="btn btn-solid" onClick={() => decide.mutate("start")} disabled={decide.isPending}><Check size={15} /> {a ? t("Approve and create tasks") : t("Approve and start")}</button>
             <button className="btn btn-ghost" onClick={() => decide.mutate("changes_requested")} disabled={decide.isPending || !comment.trim()}>{t("Request changes")}</button>
             <button className="btn btn-quiet" onClick={() => decide.mutate("rejected")} disabled={decide.isPending || !comment.trim()}><X size={14} /> {t("Reject")}</button>
           </div>
@@ -247,23 +251,26 @@ export default function ProjectDetail() {
         </div>
         <div className="flex flex-wrap gap-2">
           {editable && a && <button className="btn btn-ghost" onClick={() => setShowAssistant((s) => !s)}><Sparkle size={14} /> {showAssistant ? t("Hide assistant") : t("Rework with AI")}</button>}
-          {editable && a && <button className="btn btn-rose" onClick={() => decide.mutate("in_review")} disabled={decide.isPending}>{t("Send for approval")} <Arrow size={15} /></button>}
-          {editable && <button className="btn btn-quiet" onClick={() => confirm(t("Delete “{title}”? This can't be undone.", { title: p.title })) && remove.mutate()}>{t("Delete")}</button>}
+          {editable && (a || tasks.length > 0) && <button className="btn btn-solid" onClick={() => decide.mutate("in_review")} disabled={decide.isPending}>{t("Send for approval")} <Arrow size={15} /></button>}
+          {editable && <button className="btn btn-quiet" onClick={async () => { if (await confirm({ title: t("Delete “{title}”?", { title: p.title }), body: t("The project, its plan and its tasks are lost for good."), action: t("Delete project"), danger: true })) remove.mutate(); }}>{t("Delete")}</button>}
         </div>
       </header>
-      <blockquote className="serif-em mt-6 max-w-3xl text-[22px] leading-[1.4] text-fg/85">“{p.description}”</blockquote>
+      {p.description && <p className="mt-5 max-w-3xl whitespace-pre-line text-[15px] leading-relaxed">{p.description}</p>}
 
-      {editable && (!a || showAssistant) && <Assistant project={p} onDone={() => { setShowAssistant(false); qc.invalidateQueries({ queryKey: key }); }} />}
+      {!a && (tasks.length > 0 || p.status === "in_review") && <section className="mt-6" aria-label={t("Tasks")}><h2 className="mb-2 text-[16px] font-medium">{t("Tasks")}</h2><ListView projectId={p.id} /></section>}
+      {editable && p.description.length >= 30 && (!a || showAssistant) && <Assistant project={p} onDone={() => { setShowAssistant(false); qc.invalidateQueries({ queryKey: key }); }} />}
 
       {a && <PlanSections a={a} tasks={tasks} />}
+      {dialog}
+      <TaskDrawerHost />
     </Split>
   );
 }
 
-const TABS = ["overview", "tasks", "board", "timeline", "milestones", "plan"] as const;
+const TABS = ["overview", "tasks", "board", "timeline", "sprints", "milestones", "plan"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABEL: Record<Tab, () => string> = {
-  overview: () => t("Overview"), tasks: () => t("Tasks"), board: () => t("Board"), timeline: () => t("Timeline"), milestones: () => t("Milestones"), plan: () => t("Plan"),
+  overview: () => t("Overview"), tasks: () => t("Tasks"), board: () => t("Board"), timeline: () => t("Timeline"), sprints: () => t("Sprints"), milestones: () => t("Milestones"), plan: () => t("Plan"),
 };
 
 /** Approved and later: the project is run from tabs; the review rail is no longer needed. */
@@ -271,21 +278,23 @@ function RunningProject({ p, tasks: planTasks }: { p: FullProject; tasks: Task[]
   const me = useMe();
   const { data: people } = usePeople(me.orgId);
   const { data: overview } = useOverview(me.orgId);
-  const { data: all, isPending } = useTasks(me.orgId);
+  const { data: allSprints } = useSprints(me.orgId);
+  const canManage = useCanManage(p);
   const [sp, setSp] = useSearchParams();
-  const [filters] = useFilters();
-  const tab: Tab = (TABS as readonly string[]).includes(sp.get("tab") ?? "") ? (sp.get("tab") as Tab) : "overview";
-  const setTab = (x: string) => setSp((prev) => { const n = new URLSearchParams(prev); if (x === "overview") n.delete("tab"); else n.set("tab", x); return n; }, { replace: true });
+  const wanted = sp.get("tab") as Tab;
+  // sprints and the plan have a tab once they exist; the overview offers sprints to whoever can start them
+  const tabs = TABS.filter((x) => (x !== "sprints" || wanted === "sprints" || !!allSprints?.some((s) => s.project_id === p.id)) && (x !== "plan" || !!p.ai_analysis));
+  const tab: Tab = tabs.includes(wanted) ? wanted : "overview";
+  // each tab has its own way of showing tasks: filters don't follow from one to the other
+  const setTab = (x: string) => setSp(x === "overview" ? {} : { tab: x }, { replace: true });
   const tabsRef = useRef<HTMLDivElement>(null);
-  const mine = useMemo(() => (all ?? []).filter((x) => x.project_id === p.id), [all, p.id]);
-  const shown = useMemo(() => applyFilters(mine, { ...filters, project: undefined, ...(tab === "board" ? { status: undefined } : {}) }, me.id), [mine, filters, me.id, tab]);
   const o = overview?.get(p.id);
   const owner = people?.get(p.owner_id);
   const lite: ProjectLite = { id: p.id, title: p.title, status: p.status, owner_id: p.owner_id, start_date: p.start_date, target_date: p.target_date, domain: p.domain, health_override: p.health_override, health_note: p.health_note, created_at: p.created_at };
 
   const onTabKey = (e: KeyboardEvent) => {
-    const i = TABS.indexOf(tab);
-    const next = e.key === "ArrowRight" ? TABS[(i + 1) % TABS.length] : e.key === "ArrowLeft" ? TABS[(i - 1 + TABS.length) % TABS.length] : e.key === "Home" ? TABS[0] : e.key === "End" ? TABS[TABS.length - 1] : null;
+    const i = tabs.indexOf(tab);
+    const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1] : null;
     if (!next) return;
     e.preventDefault();
     setTab(next);
@@ -294,36 +303,41 @@ function RunningProject({ p, tasks: planTasks }: { p: FullProject; tasks: Task[]
 
   return (
     <Page wide>
-      <nav className="mb-4 text-[13px] text-mute" aria-label={t("Breadcrumb")}><Link to="/app/projects" className="hover:text-fg hover:underline">{t("Projects")}</Link> / {p.title}</nav>
-      <header className="mb-6 animate-rise">
-        <div className="mb-3 flex flex-wrap items-center gap-2"><ProjectStatusPill status={p.status} /><HealthPill health={o?.health} overridden={!!p.health_override} />{p.domain && <span className="text-[13px] text-mute">{p.domain}</span>}</div>
-        <h1 className="text-[clamp(26px,3vw,36px)] font-medium leading-[1.08] tracking-[-0.04em]">{p.title}</h1>
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] text-mute">
+      <nav className="mb-2 text-body text-mute" aria-label={t("Breadcrumb")}><Link to="/app/projects" className="hover:text-fg hover:underline">{t("Projects")}</Link> / {p.title}</nav>
+      <header className="mb-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="text-title break-words">{p.title}</h1>
+          <ProjectStatusPill status={p.status} /><HealthPill health={o?.health} overridden={!!p.health_override} />{p.domain && <span className="text-body text-mute">{p.domain}</span>}
+          {me.isStaff && <span className="ml-auto"><SaveTemplate project={lite} /></span>}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-body text-mute">
           <Avatar name={owner?.full_name} color={owner?.avatar_color} size={20} /> {owner?.full_name ?? "—"}
-          {(p.start_date || p.target_date) && <span className="tabular">· {p.start_date ? new Date(`${p.start_date}T00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : "—"} → {p.target_date ? new Date(`${p.target_date}T00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }) : "—"}</span>}
-        </p>
+          {(p.start_date || p.target_date) && <span className="tabular">· {p.start_date ? shortDate(p.start_date) : "—"} → {p.target_date ? shortDate(p.target_date, true) : "—"}</span>}
+        </div>
       </header>
 
-      <div ref={tabsRef} role="tablist" aria-label={t("Project sections")} onKeyDown={onTabKey} className="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
-        {TABS.map((x) => (
+      <div ref={tabsRef} role="tablist" aria-label={t("Project sections")} onKeyDown={onTabKey} className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] md:mx-0 md:px-0">
+        {tabs.map((x) => (
           <button key={x} data-tab={x} role="tab" id={`tab-${x}`} aria-selected={tab === x} aria-controls={`panel-${x}`} tabIndex={tab === x ? 0 : -1} onClick={() => setTab(x)}
-            className={clsx("-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-[13.5px] font-medium", tab === x ? "border-rose text-fg" : "border-transparent text-mute hover:text-fg")}>
+            className={clsx("-mb-px min-h-control whitespace-nowrap border-b-2 px-3 text-body font-medium", tab === x ? "border-rose text-fg" : "border-transparent text-mute hover:text-fg")}>
             {TAB_LABEL[x]()}
-            {x === "tasks" && <span className="ml-1.5 tabular text-dim">{mine.length}</span>}
+            {x === "tasks" && o && <span className="ml-1.5 tabular text-mute">{o.total_tasks}</span>}
           </button>
         ))}
       </div>
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === "overview" && <ProjectOverview project={{ ...lite, description: p.description }} overview={o} onOpenTab={setTab} />}
-        {(tab === "tasks" || tab === "board" || tab === "timeline") && <FilterBar hide={tab === "board" ? ["project", "status"] : ["project"]} />}
-        {tab === "tasks" && (isPending ? <div className="skeleton h-80" /> : <ListView tasks={shown} projectId={p.id} showProject={false} />)}
-        {tab === "board" && <TaskBoard tasks={shown} projectId={p.id} loading={isPending} />}
-        {tab === "timeline" && (isPending ? <div className="skeleton h-80" /> : <TimelineView tasks={shown} projectId={p.id} />)}
+        {tab === "overview" && <>
+          <ProjectOverview project={{ ...lite, description: p.description }} overview={o} onOpenTab={setTab} />
+          {!tabs.includes("sprints") && (canManage || me.isStaff) && <p className="mt-4 text-body text-mute">{t("Working in short cycles?")} <button className="font-medium text-fg underline underline-offset-2" onClick={() => setTab("sprints")}>{t("Plan in sprints")}</button></p>}
+        </>}
+        {(tab === "tasks" || tab === "board" || tab === "timeline") && <FilterBar hide={tab === "board" ? ["project", "status"] : ["project"]}><DisplayMenu list={tab === "tasks"} inProject /></FilterBar>}
+        {tab === "tasks" && <ListView projectId={p.id} />}
+        {tab === "board" && <TaskBoard projectId={p.id} />}
+        {tab === "timeline" && <TimelineView projectId={p.id} canPlan={canManage} />}
+        {tab === "sprints" && <Sprints projectId={p.id} />}
         {tab === "milestones" && <MilestonesTab project={lite} />}
-        {tab === "plan" && (p.ai_analysis
-          ? <><blockquote className="serif-em max-w-3xl text-[20px] leading-[1.4] text-fg/85">“{p.description}”</blockquote><PlanSections a={p.ai_analysis} tasks={planTasks} /></>
-          : <p className="card p-8 text-center text-[13.5px] text-mute">{t("This project was started without an AI plan.")}</p>)}
+        {tab === "plan" && p.ai_analysis && <><p className="max-w-3xl whitespace-pre-line text-[15px] leading-relaxed">{p.description}</p><PlanSections a={p.ai_analysis} tasks={planTasks} /></>}
       </div>
       <TaskDrawerHost />
     </Page>

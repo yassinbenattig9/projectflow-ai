@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Empty, ErrorNote, Page, PageHeader, QueryError, Spinner, useToast } from "../../components/ui";
+import { Empty, ErrorNote, Page, PageHeader, QueryError, Spinner, useConfirm, useToast } from "../../components/ui";
 import { PRIORITY, usePeople, type Person } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
@@ -249,6 +249,7 @@ function Overview({ people }: { people?: Map<string, Person> }) {
   const q = useViews(me.orgId, me.id);
   const act = useViewActions(me.orgId, me.id);
   const toast = useToast();
+  const [confirm, dialog] = useConfirm();
   const fail = (e: Error) => toast(t(e.message), "bad");
   if (q.error) return <ErrorNote error={q.error} />;
   if (q.isPending) return <div className="grid gap-3 md:grid-cols-2">{[0, 1].map((i) => <div key={i} className="skeleton h-44" />)}</div>;
@@ -257,6 +258,7 @@ function Overview({ people }: { people?: Map<string, Person> }) {
   const mine = (v: SavedView) => v.owner_id === me.id;
   return (
     <div className="space-y-8">
+      {dialog}
       <section aria-labelledby="pinned-h">
         <h2 id="pinned-h" className="mb-3 text-[16px] font-medium">{t("Pinned")} <span className="text-[13px] font-normal text-dim">{t("{n} of 4", { n: pinned.length })}</span></h2>
         {pinned.length === 0 ? (
@@ -302,7 +304,7 @@ function Overview({ people }: { people?: Map<string, Person> }) {
                       </button>
                       {(mine(v) || (v.shared && me.isLead)) && (
                         <button className="btn btn-quiet btn-sm" aria-label={t("Delete view {name}", { name: v.name })}
-                          onClick={() => { if (confirm(t("Delete the view “{name}”? This can't be undone.", { name: v.name }))) act.remove.mutate(v.id, { onError: fail, onSuccess: () => toast(t("View deleted")) }); }}>
+                          onClick={async () => { if (await confirm({ title: t("Delete the view “{name}”?", { name: v.name }), body: t("This can't be undone."), action: t("Delete view"), danger: true })) act.remove.mutate(v.id, { onError: fail, onSuccess: () => toast(t("View deleted")) }); }}>
                           {t("Delete")}
                         </button>
                       )}
@@ -338,7 +340,7 @@ function PinnedCard({ v, people }: { v: SavedView; people?: Map<string, Person> 
     if (v.report === "desk") body = <>
       <InsightLine insight={headline([insight(t("Resolution time"), d.current.res_median, d.previous.res_median, "down", { steady: 5 }),
         insight(t("SLA compliance"), d.current.sla_pct, d.previous.sla_pct, "up", { points: true })])} />
-      {stats([[t("Created"), fmtNum(d.current.created), deltaOf(d.current.created, d.previous.created, "none")],
+      {stats([[t("Created##count"), fmtNum(d.current.created), deltaOf(d.current.created, d.previous.created, "none")],
         [t("SLA met"), fmtPct(d.current.sla_pct, 1), deltaOf(d.current.sla_pct, d.previous.sla_pct, "up", true)],
         [t("Resolution · median"), fmtMin(d.current.res_median), deltaOf(d.current.res_median, d.previous.res_median, "down")]])}
     </>;
@@ -378,7 +380,7 @@ function PinnedCard({ v, people }: { v: SavedView; people?: Map<string, Person> 
           <h3 className="truncate text-[15px] font-medium">{v.name}</h3>
           <p className="text-[12.5px] text-dim">{REPORT_LABEL[v.report]()} · {periodOf(v)}{v.shared ? ` · ${t("Shared")}` : ""}</p>
         </div>
-        <Link to={viewHref(v)} className="btn btn-ghost btn-sm shrink-0" aria-label={t("Open {name}", { name: v.name })}>{t("Open")}</Link>
+        <Link to={viewHref(v)} className="btn btn-ghost btn-sm shrink-0" aria-label={t("Open {name}", { name: v.name })}>{t("Open##verb")}</Link>
       </header>
       <div className="flex-1">{body}</div>
     </article>

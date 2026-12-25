@@ -47,36 +47,35 @@ export default {
   "{email} is already registered. Sign in to continue, or reset your password if you've forgotten it.": "{email} est déjà inscrit. Connectez-vous pour continuer, ou réinitialisez votre mot de passe si vous l'avez oublié.",
   "Use another email": "Utiliser une autre adresse",
 
-  // first-run checklist (Overview)
-  "Get your workspace ready": "Préparez votre espace",
-  "{n} of {total} done": "{n} sur {total} fait(s)",
+  // "First 10 minutes" (Home)
+  "Your first 10 minutes": "Vos 10 premières minutes",
+  "{n} of {total} done": "{n} sur {total}",
   "Hide the setup checklist": "Masquer la liste de démarrage",
-  "done": "fait",
+  "Couldn't hide the checklist. Try again.": "Impossible de masquer la liste. Réessayez.",
   "Invite your team": "Invitez votre équipe",
-  "Send personal invite links to colleagues.": "Envoyez des liens d'invitation personnels à vos collègues.",
-  "Set skills or teams so routing can assign": "Définissez compétences ou équipes pour que l'attribution automatique fonctionne",
-  "Tickets go automatically to agents with a matching skill. Until then they wait in the queue and leads assign them by hand.": "Les tickets vont automatiquement aux techniciens qui ont la compétence. D'ici là, ils attendent dans la file et les responsables les attribuent à la main.",
-  "Set up email intake": "Configurez la réception des e-mails",
-  "Turn emails to your support address into tickets.": "Transformez les e-mails envoyés à votre adresse de support en tickets.",
-  "Write a first knowledge base article": "Rédigez un premier article de la base de connaissances",
-  "Answers people find on their own are tickets you don't get.": "Chaque réponse trouvée seul, c'est un ticket en moins.",
-  "Create a request field": "Créez un champ de demande",
-  "Ask for the details you always need, such as an asset tag or a site.": "Demandez les informations dont vous avez toujours besoin, comme un numéro d'inventaire ou un site.",
+  "They receive a link by email, or you copy it for them.": "Chacun reçoit un lien par e-mail, ou vous le copiez pour lui.",
+  "Connect your support email": "Connectez votre adresse de support",
+  "Forward it to your workspace address: each message becomes a ticket.": "Transférez-la vers l'adresse de votre espace : chaque message devient un ticket.",
+  "Turn on the customer portal": "Activez le portail client",
+  "A page where customers ask and follow their requests.": "Une page où vos clients envoient et suivent leurs demandes.",
+  "Bring your data": "Importez vos données",
+  "From a CSV file, Trello or Jira. You can undo it.": "Depuis un fichier CSV, Trello ou Jira. Vous pouvez annuler.",
+  "Create a first ticket": "Créez un premier ticket",
+  "See how it is estimated and sent to the right person.": "Voyez comment il est estimé et confié à la bonne personne.",
 
   // ticket page (pages/app/TicketDetail.tsx)
   "Automatic routing only picks agents with a matching skill.": "L'attribution automatique ne choisit que des techniciens ayant la compétence.",
   "Set up skills": "Définir les compétences",
 
   "Invite your teammates": "Invitez vos collègues",
-  "Each person gets a personal link that works once, for 7 days. ProjectFlow doesn't email it: copy it and send it yourself.":
-    "Chaque personne reçoit un lien personnel, valable une fois pendant 7 jours. ProjectFlow ne l'envoie pas par e-mail : copiez-le et envoyez-le vous-même.",
+  "Each person gets a personal link that works once, for 7 days. You can also copy it and send it yourself.": "Chaque personne reçoit un lien personnel, utilisable une seule fois pendant 7 jours. Vous pouvez aussi le copier et l'envoyer vous-même.",
   "Invite links": "Liens d'invitation",
   "Invite link for {email}": "Lien d'invitation pour {email}",
   "Skip for now": "Passer pour l'instant",
   "Your workspace is ready": "Votre espace est prêt",
   "Your catalogue, SLA policies, knowledge base sections and two example automations are in place. Adjust them any time in Settings.":
     "Votre catalogue, vos politiques SLA, les rubriques de la base de connaissances et deux automatisations d'exemple sont en place. Modifiez-les à tout moment dans les Paramètres.",
-  "Go to Overview": "Aller à la vue d'ensemble",
+  "Go to Home": "Aller à l'accueil",
 
   // create_workspace errors (supabase/migrations/20261224000100_onboarding.sql)
   "sign in to create a workspace": "Connectez-vous pour créer un espace",
@@ -86,5 +85,4 @@ export default {
   "workspace name needs at least 2 letters or digits": "Le nom de l'espace doit contenir au moins 2 lettres ou chiffres",
   "you have reached the limit of 3 workspaces": "Vous avez atteint la limite de 3 espaces",
   "Already have an account with this email?": "Vous avez déjà un compte avec cette adresse ?",
-  "Reset your password": "Réinitialiser votre mot de passe",
 };

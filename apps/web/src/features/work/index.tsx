@@ -2,22 +2,22 @@ import { t } from "../../lib/prefs";
 import { supabase } from "../../lib/supabase";
 import type { Feature } from "../registry";
 import { lazyPage } from "../../lib/lazyPage";
-import { ListIcon, PortfolioIcon, TargetIcon } from "./icons";
+import { ListIcon } from "./icons";
 
 const MyWork = lazyPage(() => import("./MyWork"));
 const WorkViews = lazyPage(() => import("./WorkViews"));
 const Portfolio = lazyPage(() => import("./Portfolio"));
+const Workload = lazyPage(() => import("./Workload"));
 
 export const feature: Feature = {
   routes: [
     { path: "my-work", element: <MyWork /> },
     { path: "work/:view", element: <WorkViews /> },
     { path: "portfolio", element: <Portfolio /> },
+    { path: "workload", element: <Workload /> },
   ],
   nav: [
-    { to: "/app/my-work", label: () => t("My work"), icon: <TargetIcon size={16} />, order: 15 },
     { to: "/app/work/list", label: () => t("Tasks"), icon: <ListIcon size={16} />, order: 35 },
-    { to: "/app/portfolio", label: () => t("Portfolio"), icon: <PortfolioIcon size={16} />, order: 42, show: (me) => me.isStaff },
   ],
   // Row-level security already limits requesters to the tasks that concern them.
   search: async (orgId, q) => {
@@ -31,11 +31,12 @@ export const feature: Feature = {
     return [...p.slice(0, 2), ...k, ...p.slice(2)].slice(0, 5);
   },
   commands: [
-    { label: () => t("My work"), to: "/app/my-work" },
     { label: () => t("Task list"), to: "/app/work/list" },
     { label: () => t("Calendar"), to: "/app/work/calendar" },
     { label: () => t("Timeline"), to: "/app/work/timeline" },
     { label: () => t("My overdue tasks"), to: "/app/work/list?assignee=me&due=overdue" },
+    { label: () => t("New project"), to: "/app/projects/new" },
     { label: () => t("Portfolio"), to: "/app/portfolio", show: (me) => me.isStaff },
+    { label: () => t("Workload"), to: "/app/workload", show: (me) => me.isStaff },
   ],
 };

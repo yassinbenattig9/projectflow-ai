@@ -23,5 +23,8 @@ type Ev = { from_value: string | null; to_value: string | null };
 export const APPROVAL_EVENTS: Record<string, (e: Ev, name: (id: string | null) => string) => string> = {
   approval_requested: (e, n) => t("asked {x} to approve (step {n})", { x: n(e.to_value), n: e.from_value ?? "" }),
   approval_approved: (e) => (e.to_value ? t("approved: “{x}”", { x: e.to_value }) : t("approved the request")),
+  approval_reassigned: (e, n) => t("moved the approval from {a} to {b}", { a: n(e.from_value), b: n(e.to_value) }),
+  approval_delegated: (e, n) => t("asked {x} to approve in their place", { x: n(e.to_value) }),
+  approval_withdrawn: (e, n) => t("withdrew the approval asked of {x}", { x: n(e.from_value) }),
   approval_rejected: (e) => t("rejected the request: “{x}”", { x: e.to_value ?? "" }),
 };

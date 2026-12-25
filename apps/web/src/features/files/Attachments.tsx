@@ -2,7 +2,7 @@
  * Attachments on a ticket, task, project or doc page: drop, paste or browse (several at once), live progress,
  * thumbnails and a lightbox for images, signed links for the rest, delete with a named confirmation.
  */
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { X } from "../../components/icons";
@@ -10,7 +10,7 @@ import { Avatar, Spinner, useToast } from "../../components/ui";
 import { ago, useLive, usePeople } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
-import { errorText } from "../../lib/supabase";
+import { errorText, supabase } from "../../lib/supabase";
 import { useConfirm } from "../admin/kit";
 import { Trash } from "../work/icons";
 import { deleteAttachment, downloadUrl, uploadFile, useAttachments, useCanAttach, useSignedUrls, type Attachment } from "./data";
@@ -44,6 +44,21 @@ export function Attachments({ entity, id, orgId, framed }: { entity: FileEntity;
   const { data: people } = usePeople(orgId);
   useLive("attachments", [listKey], `entity_id=eq.${id}`);
   const files = list.data ?? [];
+  // on a customer's ticket, a file from the team stays internal until someone shares it
+  const { data: external } = useQuery({
+    queryKey: ["ticket-external", id], enabled: entity === "ticket" && me.isStaff, staleTime: Infinity,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tickets").select("contact_id").eq("id", id).maybeSingle();
+      if (error) throw error;
+      return !!data?.contact_id;
+    },
+  });
+  const share = async (f: Attachment) => {
+    const { error } = await supabase.from("attachments").update({ shared: !f.shared }).eq("id", f.id);
+    if (error) return toast(errorText(error), "bad");
+    toast(f.shared ? t("“{name}” is internal again", { name: f.filename }) : t("The customer can now open “{name}”", { name: f.filename }));
+    qc.invalidateQueries({ queryKey: listKey });
+  };
   const signed = useSignedUrls(files.map((f) => f.storage_path));
   const [pending, setPending] = useState<Pending[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
@@ -138,13 +153,14 @@ export function Attachments({ entity, id, orgId, framed }: { entity: FileEntity;
       </div>
       <p className="sr-only" aria-live="polite" aria-atomic="true">{announce}</p>
 
+      {/* columns follow the list's own width, not the screen's: it also lives in the 340px side panel of a ticket */}
       {files.length > 0 && (
-        <ul className="grid gap-2 sm:grid-cols-2" aria-label={t("Attached files")}>
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-2" aria-label={t("Attached files")}>
           {files.map((f) => {
             const kind = kindOf(f.mime_type);
             const url = signed.data?.get(f.storage_path);
-            const who = people?.get(f.uploaded_by);
-            const meta = [formatBytes(f.size_bytes, locale()), who?.full_name, ago(f.created_at)].filter(Boolean).join(" · ");
+            const who = people?.get(f.uploaded_by ?? "");
+            const meta = [formatBytes(f.size_bytes, locale()), f.contact_id ? t("Customer") : who?.full_name, ago(f.created_at)].filter(Boolean).join(" · ");
             return (
               <li key={f.id} className="group flex min-w-0 items-center gap-3 rounded-xl border border-line bg-surface p-2 pr-1.5">
                 {previewable(f.mime_type) ? (
@@ -164,6 +180,11 @@ export function Attachments({ entity, id, orgId, framed }: { entity: FileEntity;
                     </a>
                   ) : <span className="block truncate text-[13.5px] font-medium">{f.filename}</span>}
                   <p className="truncate text-[12px] text-mute">{meta}</p>
+                  {external && !f.contact_id && (
+                    <label className="mt-1 flex cursor-pointer items-center gap-1.5 text-[12px]">
+                      <input type="checkbox" checked={f.shared} onChange={() => share(f)} aria-label={t("Share “{name}” with the customer", { name: f.filename })} /> {t("Shared with the customer")}
+                    </label>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center">
                   <button type="button" className="btn btn-quiet btn-sm !px-2" onClick={() => download(f)}

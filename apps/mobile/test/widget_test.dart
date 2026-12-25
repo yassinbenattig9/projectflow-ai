@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:projectflow_mobile/api.dart';
 import 'package:projectflow_mobile/i18n.dart';
 import 'package:projectflow_mobile/screens/notifications.dart';
 import 'package:projectflow_mobile/screens/ticket_detail.dart';
@@ -18,6 +19,24 @@ void main() {
     expect(classify('yes', pending: false), VoiceIntent.message);
     expect(classify('yes but also check my tickets', pending: true), VoiceIntent.message);
     expect(classify('nothing urgent?', pending: true), VoiceIntent.message);
+  });
+  test('the remembered workspace opens only while the user belongs to it', () {
+    final mine = [Me('u', 'a', 'agent', 'Karim', 'Acme'), Me('u', 'b', 'admin', 'Karim', 'Beta')];
+    expect(pickWorkspace(mine, 'b')!.orgId, 'b');
+    expect(pickWorkspace(mine, 'gone')!.orgId, 'a');
+    expect(pickWorkspace(mine, null)!.orgId, 'a');
+    expect(pickWorkspace([], 'a'), isNull);
+  });
+  test('a second step stands in the way only when the server says so', () {
+    expect(doorOf({'state': 'code', 'required': []}, hasWorkspace: false), Door.code);
+    expect(doorOf({'state': 'single', 'required': [{'closed': true}]}, hasWorkspace: false), Door.setup);
+    expect(doorOf({'state': 'single', 'required': [{'closed': false}]}, hasWorkspace: false), Door.open);
+    expect(doorOf({'state': 'strong', 'required': []}, hasWorkspace: false), Door.open);
+  });
+  test('an outside contact is named by name, else email', () {
+    expect(personName({'full_name': 'Alice'}, null), 'Alice');
+    expect(personName(null, {'full_name': '', 'email': 'a@b.test'}), 'a@b.test');
+    expect(personName(null, {'full_name': 'Zoé', 'email': 'a@b.test'}), 'Zoé');
   });
   test('answers are read without markdown or links', () {
     expect(speakable('**See** [TCK-0241](/app/tickets/x)\n\n- fix VPN'), 'See ticket 241. fix VPN');

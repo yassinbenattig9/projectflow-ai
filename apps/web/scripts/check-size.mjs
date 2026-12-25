@@ -2,21 +2,27 @@
 import { readFileSync, statSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
-const ENTRY_MAX = 350 * 1024; // the entry chunk alone
-const INITIAL_MAX = 800 * 1024; // everything index.html loads up front (entry + modulepreloads): vendors + translations today
+// The public pages are HTML: index.html loads only the small entry. shell.html starts the app.
+const PAGES = [
+  { file: "index.html", name: "public home", chunk: 20 * 1024, initial: 40 * 1024 },
+  { file: "shell.html", name: "app", chunk: 100 * 1024, initial: 700 * 1024 }, // mostly vendors; French loads apart
+];
 const dist = new URL("../dist/", import.meta.url);
-const html = readFileSync(new URL("index.html", dist), "utf8");
-const entry = html.match(/<script type="module"[^>]*src="\/([^"]+\.js)"/)?.[1];
-if (!entry) throw new Error("check-size: no entry script in dist/index.html — run the build first");
-const preloads = [...html.matchAll(/<link rel="modulepreload"[^>]*href="\/([^"]+\.js)"/g)].map((m) => m[1]);
-
 const size = (f) => statSync(new URL(f, dist)).size;
 const gz = (f) => gzipSync(readFileSync(new URL(f, dist))).length;
 const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
-const files = [entry, ...preloads];
-for (const f of files) console.log(`${kb(size(f)).padStart(10)}  ${kb(gz(f)).padStart(9)} gz  ${f}`);
-const total = files.reduce((n, f) => n + size(f), 0);
-console.log(`entry ${kb(size(entry))} (max ${kb(ENTRY_MAX)}), initial ${kb(total)} / ${kb(files.reduce((n, f) => n + gz(f), 0))} gz (max ${kb(INITIAL_MAX)})`);
+let bad = false;
 
-const over = [size(entry) > ENTRY_MAX && "entry chunk", total > INITIAL_MAX && "initial JS"].filter(Boolean);
-if (over.length) { console.error(`check-size: ${over.join(" and ")} over budget`); process.exit(1); }
+for (const p of PAGES) {
+  const html = readFileSync(new URL(p.file, dist), "utf8");
+  const files = [...html.matchAll(/<(?:script type="module"[^>]*src|link rel="modulepreload"[^>]*href)="\/([^"]+\.js)"/g)].map((m) => m[1]);
+  if (!files.length) throw new Error(`check-size: no script in dist/${p.file}, run the build first`);
+  console.log(`\n${p.name} (${p.file})`);
+  for (const f of files) console.log(`${kb(size(f)).padStart(10)}  ${kb(gz(f)).padStart(9)} gz  ${f}`);
+  // vendors have their own chunks and are counted in the total only
+  const own = Math.max(...files.filter((f) => !/\/(react|supabase|query|charts)-/.test(f)).map(size));
+  const total = files.reduce((n, f) => n + size(f), 0);
+  console.log(`largest own chunk ${kb(own)} (max ${kb(p.chunk)}), initial ${kb(total)} / ${kb(files.reduce((n, f) => n + gz(f), 0))} gz (max ${kb(p.initial)})`);
+  if (own > p.chunk || total > p.initial) { console.error(`check-size: ${p.name} over budget`); bad = true; }
+}
+if (bad) process.exit(1);

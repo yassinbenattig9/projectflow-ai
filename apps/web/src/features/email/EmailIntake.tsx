@@ -262,7 +262,7 @@ function Row({ m, busy, onDecide }: { m: Mail; busy: boolean; onDecide: (create:
 type OutStatus = "queued" | "sent" | "failed" | "skipped";
 interface OutMail { id: string; to_email: string; subject: string; status: OutStatus; attempts: number; last_error: string | null; created_at: string; ticket_id: string | null; tickets: { number: number } | null }
 const OUT_STATUS: Record<OutStatus, { label: () => string; tone: string }> = {
-  queued: { label: () => t("Queued"), tone: "border-line-strong text-mute" },
+  queued: { label: () => t("Queued##email"), tone: "border-line-strong text-mute" },
   sent: { label: () => t("Sent"), tone: "border-ok/30 bg-ok/10 text-ok" },
   failed: { label: () => t("Failed"), tone: "border-rose/40 bg-rose/[.08] text-rose-ink" },
   skipped: { label: () => t("Not sent"), tone: "border-line-strong text-mute" },

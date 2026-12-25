@@ -17,17 +17,18 @@ test.describe.serial("service desk", () => {
   test("karim opens it and replies", async ({ page }) => {
     await seat(page, "Karim Haddad");
     await page.goto("/app/tickets");
-    await page.getByPlaceholder("Search title or TCK-…").fill(title);
+    await page.getByRole("main").getByRole("searchbox").fill(title);
     await page.getByRole("link", { name: title }).first().click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     const reply = `E2E reply ${runId()}`;
-    await page.getByLabel("Reply").fill(reply);
+    await page.getByRole("combobox", { name: "Reply", exact: true }).fill(reply);
     await page.getByRole("button", { name: "Send reply" }).click();
     await expect(page.getByRole("region", { name: "Conversation" }).getByText(reply)).toBeVisible();
   });
 });
 
 test("leila moves a task on the board", async ({ page }) => {
+  test.setTimeout(60_000); // the last step waits out the undo window
   await page.setViewportSize({ width: 1440, height: 2400 });
   await seat(page, "Leila Mansouri");
   await page.goto("/app/board");
@@ -35,7 +36,7 @@ test("leila moves a task on the board", async ({ page }) => {
   await page.getByRole("button", { name: "Add task to To do" }).click();
   await page.getByLabel("New task title").fill(task);
   await page.getByLabel("New task title").press("Enter");
-  const card = page.getByRole("region", { name: "To do" }).getByRole("button", { name: new RegExp(task) });
+  const card = page.getByRole("region", { name: "To do" }).getByRole("button", { name: new RegExp(`^${task}`) });
   await expect(card).toBeVisible();
   const target = page.getByRole("region", { name: "In progress" });
   // pointer drag: press, a few pixels to activate dnd-kit, then onto the column's first slot (collision is by
@@ -48,15 +49,16 @@ test("leila moves a task on the board", async ({ page }) => {
     await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2, { steps: 3 });
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
     await page.mouse.up();
-    await expect(target.getByRole("button", { name: new RegExp(task) })).toBeVisible({ timeout: 2000 });
+    await expect(target.getByRole("button", { name: new RegExp(`^${task}`) })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15000 });
   // persisted, not just the optimistic cache
   await page.reload();
-  const moved = page.getByRole("region", { name: "In progress" }).getByRole("button", { name: new RegExp(task) });
+  const moved = page.getByRole("region", { name: "In progress" }).getByRole("button", { name: new RegExp(`^${task}`) });
   await expect(moved).toBeVisible();
   // clean up so reruns don't fill the shared board
   await moved.click();
-  page.once("dialog", (d) => void d.accept());
-  await page.getByRole("button", { name: "Delete task" }).click();
-  await expect(page.getByText("Task deleted")).toBeVisible();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete task" }).click();
+  await expect(page.getByText(`“${task}” deleted`)).toBeVisible();
+  await page.waitForTimeout(9000); // the delete is sent once the 8 s to undo it are over
 });

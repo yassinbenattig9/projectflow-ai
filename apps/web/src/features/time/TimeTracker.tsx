@@ -6,11 +6,12 @@ import { Lock, Plus } from "../../components/icons";
 import { Avatar, ErrorNote, Spinner, useNow, useToast } from "../../components/ui";
 import { usePeople } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
-import { useMe } from "../../lib/session";
+import { useMe, useSession } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
 import { useConfirm } from "../admin/kit";
+import { useSwitchWorkspace } from "../workspaces/lib";
 import { Pencil, Play, Stop, Trash } from "./icons";
-import { ENTRY_COLS, clock, hm, isoDay, itemLabel, itemLink, itemRef, parseDuration, useLockedWeeks, useRunning, useTimeLive, useTimer, weekOf, type Entry } from "./lib";
+import { ENTRY_COLS, clock, hm, isoDay, itemLabel, itemLink, itemRef, parseDuration, useElsewhere, useLockedWeeks, useRunning, useTimeLive, useTimer, weekOf, type Entry } from "./lib";
 
 /** Live elapsed time, derived from the server's start time on every tick (survives reloads, never drifts). */
 export function Elapsed({ since, className }: { since: string; className?: string }) {
@@ -89,7 +90,8 @@ function Tracker({ entity, id, orgId, userId }: { entity: "task" | "ticket"; id:
   useTimeLive(userId);
 
   const running = useRunning(userId);
-  const locked = useLockedWeeks(userId);
+  const elsewhere = useElsewhere();
+  const locked = useLockedWeeks(orgId, userId);
   const totals = useQuery({
     queryKey: ["time", "totals", entity, id],
     queryFn: async () => {
@@ -190,7 +192,7 @@ function Tracker({ entity, id, orgId, userId }: { entity: "task" | "ticket"; id:
           <>
             <span className="min-w-0 flex-1">
               <span className="block text-[20px] font-medium leading-none tracking-[-0.02em] text-dim tabular">0:00:00</span>
-              {run && <span className="mt-1 block truncate text-[12px] text-mute" title={itemLabel(run)}>{t("Starting here stops {x}", { x: itemLabel(run) })}</span>}
+              {run && <span className="mt-1 block truncate text-[12px] text-mute" title={itemLabel(run)}>{t("Starting here stops {x}", { x: itemLabel(run) })}{elsewhere(run) && ` (${elsewhere(run)})`}</span>}
             </span>
             <button className="btn btn-solid btn-sm" onClick={() => start.mutate({ item, billable })} disabled={busy || running.isPending} aria-label={t("Start timer")}>
               {busy ? <Spinner size={12} /> : <Play size={12} />}{t("Start")}
@@ -267,11 +269,13 @@ function Tracker({ entity, id, orgId, userId }: { entity: "task" | "ticket"; id:
 
 /**
  * Top-bar reminder that a timer is running: live time, the item it runs on (from sm up), Stop.
- * Renders nothing when idle or for requesters. Turns amber after 8 hours (the database stops it at 10).
+ * Renders nothing when idle or for people who only file requests. Turns amber after 8 hours (the database stops it at 10).
+ * One timer runs across all my workspaces: when it is in another one, the chip names it and opens it there.
  */
 export function RunningTimerChip() {
   const me = useMe();
-  if (!me.isStaff) return null;
+  const { workspaces } = useSession();
+  if (!workspaces.some((w) => w.role !== "requester")) return null;
   return <Chip userId={me.id} orgId={me.orgId} />;
 }
 
@@ -279,22 +283,27 @@ function Chip({ userId, orgId }: { userId: string; orgId: string }) {
   useTimeLive(userId);
   const running = useRunning(userId);
   const { stop } = useTimer(orgId);
+  const elsewhere = useElsewhere();
+  const go = useSwitchWorkspace();
   const now = useNow(60_000);
   const run = running.data;
   if (!run) return null;
   const long = now - Date.parse(run.started_at) > 8 * 3600_000;
   const to = itemLink(run) ?? "/app/time";
+  const other = elsewhere(run);
+  const label = other ? `${itemLabel(run)} (${other})` : itemLabel(run);
   return (
     <div className={clsx("flex h-8 items-center gap-1 rounded-full border pl-2.5 pr-1 text-[13px]", long ? "border-warn/50 bg-warn/10" : "border-line bg-surface")}
       role="group" aria-label={t("Running timer")}>
-      <Link to={to} className="flex min-w-0 items-center gap-2 rounded-full" title={long ? t("Running for over 8 hours: it stops by itself at 10") : itemLabel(run)}>
+      <Link to={to} onClick={(e) => { if (other) { e.preventDefault(); go(run.org_id, to); } }}
+        className="flex min-w-0 items-center gap-2 rounded-full" title={long ? t("Running for over 8 hours: it stops by itself at 10") : label}>
         <span className="relative flex size-2 shrink-0" aria-hidden>
           <span className={clsx("absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:hidden", long ? "bg-warn" : "bg-ok")} />
           <span className={clsx("relative inline-flex size-2 rounded-full", long ? "bg-warn" : "bg-ok")} />
         </span>
         <Elapsed since={run.started_at} className={clsx("font-medium", long && "text-warn")} />
-        <span className="hidden max-w-[11rem] truncate text-mute sm:inline">{itemRef(run)}</span>
-        <span className="sr-only">{t("on {x}", { x: itemLabel(run) })}</span>
+        <span className="hidden max-w-[11rem] truncate text-mute sm:inline">{other ?? itemRef(run)}</span>
+        <span className="sr-only">{t("on {x}", { x: label })}</span>
       </Link>
       <button className="grid size-6 place-items-center rounded-full text-fg hover:bg-fg/10" onClick={() => stop.mutate()} disabled={stop.isPending}
         aria-label={t("Stop timer")} title={t("Stop timer")}>

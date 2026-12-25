@@ -8,6 +8,10 @@ import { useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Role } from "../../lib/types";
 import { alreadyRegistered } from "../onboarding/lib";
+import { SocialButtons } from "../security/SocialButtons";
+import { TwoFactorStep } from "../security/TwoFactor";
+import { useCaptcha } from "../security/captcha";
+import { MIN_PASSWORD, authError, useSecurity } from "../security/lib";
 import { asError, roleLabel } from "./kit";
 
 /** Same frame as the Login page: the form on the light side, context on the navy side. */
@@ -51,8 +55,8 @@ function Field({ id, label, ...p }: { id: string; label: string } & InputHTMLAtt
   );
 }
 
-const Submit = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
-  <button className="btn btn-solid mt-2 h-12 w-full" disabled={busy}>{busy ? <Spinner /> : <>{children} <Arrow size={15} /></>}</button>
+const Submit = ({ busy, ready = true, children }: { busy: boolean; ready?: boolean; children: ReactNode }) => (
+  <button className="btn btn-solid mt-2 h-12 w-full" disabled={busy || !ready}>{busy ? <Spinner /> : <>{children} <Arrow size={15} /></>}</button>
 );
 
 // ─── invite/:token
@@ -60,7 +64,7 @@ interface Preview { org_name: string; email: string; role: Role; state: "valid" 
 
 export function Invite() {
   const { token = "" } = useParams();
-  const { session, ready } = useSession();
+  const { session, ready, switchTo } = useSession();
   const qc = useQueryClient();
   const nav = useNavigate();
   const { data: inv, isPending } = useQuery({
@@ -72,6 +76,7 @@ export function Invite() {
     },
   });
   const [mode, setMode] = useState<"new" | "existing">("new");
+  const captcha = useCaptcha();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,9 +84,10 @@ export function Invite() {
   const [checkEmail, setCheckEmail] = useState(false);
 
   async function accept() {
-    const { error } = await supabase.rpc("accept_invitation", { p_token: token });
+    const { data: orgId, error } = await supabase.rpc("accept_invitation", { p_token: token });
     if (error) throw asError(error);
     await qc.invalidateQueries({ queryKey: ["me"] });
+    switchTo(orgId as string); // the one just joined, not the one last used
     nav("/app", { replace: true });
   }
   async function run(f: () => Promise<void>) {
@@ -94,13 +100,15 @@ export function Invite() {
     void run(async () => {
       if (mode === "new") {
         const { data, error } = await supabase.auth.signUp({
-          email: inv.email, password, options: { data: { full_name: name.trim() }, emailRedirectTo: location.href },
+          email: inv.email, password, options: { data: { full_name: name.trim() }, emailRedirectTo: location.href, captchaToken: captcha.token },
         });
-        if (error) throw asError(error);
+        captcha.reset();
+        if (error) throw authError(error);
         if (!data.session) { setCheckEmail(true); return; } // email confirmation is on: they come back through the same link
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email: inv.email, password });
-        if (error) throw new Error(error.message === "Invalid login credentials" ? t("That password doesn't match this email. Try again or reset it.") : error.message);
+        const { error } = await supabase.auth.signInWithPassword({ email: inv.email, password, options: { captchaToken: captcha.token } });
+        captcha.reset();
+        if (error) throw error.code === "invalid_credentials" ? new Error(t("That password doesn't match this email. Try again or reset it.")) : authError(error);
       }
       await accept();
     });
@@ -166,15 +174,17 @@ export function Invite() {
           </button>
         ))}
       </div>
-      <form onSubmit={submit} className="space-y-4">
+      <SocialButtons next={`/invite/${token}`} />
+      <form onSubmit={submit} className="mt-4 space-y-4">
         <Field id="inv-email" label={t("Work email")} type="email" value={inv.email} readOnly autoComplete="username" />
         {mode === "new" && <Field id="inv-name" label={t("Full name")} required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}
-        <Field id="inv-pw" label={t("Password")} type="password" required minLength={mode === "new" ? 8 : undefined} value={password}
+        <Field id="inv-pw" label={t("Password")} type="password" required minLength={mode === "new" ? MIN_PASSWORD : undefined} value={password}
           autoComplete={mode === "new" ? "new-password" : "current-password"} onChange={(e) => setPassword(e.target.value)}
           aria-describedby={mode === "new" ? "inv-pw-hint" : undefined} />
-        {mode === "new" && <p id="inv-pw-hint" className="-mt-2 text-[12.5px] text-mute">{t("At least 8 characters.")}</p>}
+        {mode === "new" && <p id="inv-pw-hint" className="-mt-2 text-[12.5px] text-mute">{t("At least {n} characters.", { n: MIN_PASSWORD })}</p>}
+        {captcha.widget}
         <ErrorNote error={error} />
-        <Submit busy={busy}>{mode === "new" ? t("Create account and join") : t("Sign in and join")}</Submit>
+        <Submit busy={busy} ready={captcha.ready}>{mode === "new" ? t("Create account and join") : t("Sign in and join")}</Submit>
         {mode === "existing" && <p className="text-center text-[13.5px]"><Link to="/forgot-password" className="text-mute underline-offset-2 hover:text-fg hover:underline">{t("Forgot your password?")}</Link></p>}
       </form>
     </AuthShell>
@@ -185,7 +195,7 @@ export function Invite() {
 export function Signup() {
   const [params] = useSearchParams();
   const token = params.get("token");
-  const { session, ready } = useSession();
+  const { session, ready, me } = useSession();
   const nav = useNavigate();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -194,18 +204,20 @@ export function Signup() {
   const [error, setError] = useState<Error | null>(null);
   const [checkEmail, setCheckEmail] = useState(false);
   const [exists, setExists] = useState(false);
+  const captcha = useCaptcha();
   if (token) return <Navigate to={`/invite/${encodeURIComponent(token)}`} replace />;
-  if (ready && session && !checkEmail) return <Navigate to="/start" replace />;
+  if (ready && session && !checkEmail) return <Navigate to={me ? "/app" : "/start"} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(), password, options: { data: { full_name: name.trim() }, emailRedirectTo: `${location.origin}/start` },
+      email: email.trim(), password, options: { data: { full_name: name.trim() }, emailRedirectTo: `${location.origin}/start`, captchaToken: captcha.token },
     });
+    captcha.reset();
     setBusy(false);
     if (alreadyRegistered(error)) return setExists(true);
-    if (error) return setError(asError(error));
+    if (error) return setError(authError(error));
     if (!data.session) return setCheckEmail(true); // email confirmation is on: the link brings them to /start
     nav("/start", { replace: true });
   };
@@ -236,14 +248,16 @@ export function Signup() {
   }
   return (
     <AuthShell title={t("Create your account")} side={side} lead={t("Free to start. You'll set up your workspace next.")}>
-      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+      <SocialButtons next="/signup" />
+      <form onSubmit={(e) => void submit(e)} className="mt-4 space-y-4">
         <Field id="su-name" label={t("Full name")} required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
         <Field id="su-email" label={t("Work email")} type="email" required maxLength={254} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("you@company.com")} />
-        <Field id="su-pw" label={t("Password")} type="password" required minLength={8} autoComplete="new-password" value={password}
+        <Field id="su-pw" label={t("Password")} type="password" required minLength={MIN_PASSWORD} autoComplete="new-password" value={password}
           onChange={(e) => setPassword(e.target.value)} aria-describedby="su-pw-hint" />
-        <p id="su-pw-hint" className="-mt-2 text-[12.5px] text-mute">{t("At least 8 characters.")}</p>
+        <p id="su-pw-hint" className="-mt-2 text-[12.5px] text-mute">{t("At least {n} characters.", { n: MIN_PASSWORD })}</p>
+        {captcha.widget}
         <ErrorNote error={error} />
-        <Submit busy={busy}>{t("Create account")}</Submit>
+        <Submit busy={busy} ready={captcha.ready}>{t("Create account")}</Submit>
         <p className="text-center text-[13.5px]"><Link to="/login" className="text-mute underline-offset-2 hover:text-fg hover:underline">{t("I already have an account")}</Link></p>
       </form>
     </AuthShell>
@@ -256,13 +270,15 @@ export function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const captcha = useCaptcha();
   const [error, setError] = useState<Error | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/reset-password` });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/reset-password`, captchaToken: captcha.token });
+    captcha.reset();
     setBusy(false);
-    if (error) setError(asError(error)); else setSent(true);
+    if (error) setError(authError(error)); else setSent(true);
   };
   if (ready && session) return <Navigate to="/app/settings/profile" replace />; // signed in: change it from the profile instead
   const side = <Side eyebrow={t("Account")} title={t("Locked out?")} accent={t("It happens.")}>{t("The link we email you is valid for one hour and works once.")}</Side>;
@@ -277,8 +293,9 @@ export function ForgotPassword() {
     <AuthShell title={t("Reset your password")} side={side} lead={t("Enter your work email and we'll send you a link to choose a new one.")}>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
         <Field id="fp-email" label={t("Work email")} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("you@company.com")} />
+        {captcha.widget}
         <ErrorNote error={error} />
-        <Submit busy={busy}>{t("Send reset link")}</Submit>
+        <Submit busy={busy} ready={captcha.ready}>{t("Send reset link")}</Submit>
         <p className="text-center text-[13.5px]"><Link to="/login" className="text-mute underline-offset-2 hover:text-fg hover:underline">{t("Back to sign in")}</Link></p>
       </form>
     </AuthShell>
@@ -295,6 +312,7 @@ export function ResetPassword() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [waited, setWaited] = useState(false);
+  const security = useSecurity();
   useEffect(() => { const x = setTimeout(() => setWaited(true), 1500); return () => clearTimeout(x); }, []); // the link's token is exchanged asynchronously
   const mismatch = touched && again.length > 0 && pw !== again;
   const submit = async (e: FormEvent) => {
@@ -303,7 +321,7 @@ export function ResetPassword() {
     setBusy(true); setError(null);
     const { error } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
-    if (error) setError(asError(error)); else nav("/app", { replace: true });
+    if (error) setError(authError(error)); else nav("/app", { replace: true });
   };
   const side = <Side eyebrow={t("Account")} title={t("A fresh start")} accent={t("in a minute.")}>{t("Choose something you don't use anywhere else.")}</Side>;
 
@@ -315,12 +333,15 @@ export function ResetPassword() {
       </AuthShell>
     );
   }
+  if (security.data?.state === "code") { // the link proves the mailbox, not the phone: Auth refuses the new password until the second step
+    return <AuthShell title={t("Enter your verification code")} side={side} lead={t("Open your authenticator app and type the code for ProjectFlow.")}><TwoFactorStep /></AuthShell>;
+  }
   return (
     <AuthShell title={t("Choose a new password")} side={side} lead={t("For {email}.", { email: session.user.email ?? "" })}>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <Field id="rp-pw" label={t("New password")} type="password" required minLength={8} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        <Field id="rp-pw" label={t("New password")} type="password" required minLength={MIN_PASSWORD} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
         <div>
-          <Field id="rp-pw2" label={t("Repeat new password")} type="password" required minLength={8} autoComplete="new-password" value={again}
+          <Field id="rp-pw2" label={t("Repeat new password")} type="password" required minLength={MIN_PASSWORD} autoComplete="new-password" value={again}
             onChange={(e) => setAgain(e.target.value)} onBlur={() => setTouched(true)} aria-invalid={mismatch} aria-describedby={mismatch ? "rp-err" : undefined} />
           {mismatch && <p id="rp-err" className="mt-1.5 text-[13px] text-bad">{t("The two passwords don't match yet.")}</p>}
         </div>

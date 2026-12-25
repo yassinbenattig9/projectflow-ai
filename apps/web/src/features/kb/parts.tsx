@@ -24,7 +24,8 @@ export function KbStatusPill({ status }: { status: KbStatus }) {
   );
 }
 
-export function AudienceTag({ audience }: { audience: KbAudience }) {
+export function AudienceTag({ audience, isPublic }: { audience: KbAudience; isPublic?: boolean }) {
+  if (isPublic) return <span className="whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[12px] text-mute">{t("On the public portal")}</span>;
   if (audience === "everyone") return null;
   return <span className="inline-flex whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-[11.5px] font-medium text-mute">{t("Staff only")}</span>;
 }
@@ -36,14 +37,14 @@ export function LangTag({ lang }: { lang: Lang }) {
 }
 
 /** One line in an article list: title, summary, and the quiet facts. */
-export function ArticleRow({ a, staff }: { a: { slug: string; title: string; summary: string; updated_at: string; status: KbStatus; audience: KbAudience; lang: Lang; view_count?: number }; staff?: boolean }) {
+export function ArticleRow({ a, staff }: { a: { slug: string; title: string; summary: string; updated_at: string; status: KbStatus; audience: KbAudience; is_public?: boolean; lang: Lang; view_count?: number }; staff?: boolean }) {
   return (
     <li>
       <Link to={articlePath(a.slug)} className="group block rounded-xl px-4 py-3.5 transition-colors hover:bg-fg/[.04]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium tracking-[-0.01em] group-hover:underline group-hover:decoration-line-strong group-hover:underline-offset-4">{a.title}</span>
           {staff && a.status !== "published" && <KbStatusPill status={a.status} />}
-          {staff && <AudienceTag audience={a.audience} />}
+          {staff && <AudienceTag audience={a.audience} isPublic={a.is_public} />}
           <LangTag lang={a.lang} />
         </div>
         {a.summary && <p className="mt-1 line-clamp-2 text-[13.5px] text-mute">{a.summary}</p>}

@@ -1,6 +1,6 @@
 /** Small building blocks shared by the work views. */
 import clsx from "clsx";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Clock } from "../../components/icons";
@@ -8,7 +8,8 @@ import { Avatar } from "../../components/ui";
 import { COLUMNS, type Person } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import type { TaskStatus } from "../../lib/types";
-import { HEALTH, LABEL_COLORS, type Health, type Label } from "./data";
+import { HEALTH, LABEL_COLORS, type Health, type Label, type PageTask } from "./data";
+import { Branch, CheckSquare, Repeat, Warning } from "./icons";
 import { parseDay } from "./lib";
 
 /** Keep Tab inside `ref`, close on Escape, and give focus back to whatever had it before. */
@@ -21,6 +22,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, onClose: () => 
     if (!el) return;
     if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>("[data-autofocus]") ?? el).focus();
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return; // a dialog over the drawer has the keyboard
       if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close.current(); return; }
       if (e.key !== "Tab") return;
       const items = [...el.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
@@ -138,25 +140,29 @@ export function Popover({ button, label, children, align = "left", className, di
   );
 }
 
-/** Segmented control; arrow keys move between options. */
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+/** Small marks after a title: waiting on another task, sub-tasks, checklist, repeats. */
+export function TaskMarks({ task: x }: { task: PageTask }) {
   return (
-    <div className="flex rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label={label}
-      onKeyDown={(e) => {
-        const i = options.findIndex((o) => o.id === value);
-        const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-        if (!d) return;
-        e.preventDefault();
-        const next = options[(i + d + options.length) % options.length]!;
-        onChange(next.id);
-        (e.currentTarget.querySelector(`[data-id="${next.id}"]`) as HTMLElement | null)?.focus();
-      }}>
-      {options.map((o) => (
-        <button key={o.id} data-id={o.id} type="button" role="radio" aria-checked={value === o.id} tabIndex={value === o.id ? 0 : -1} onClick={() => onChange(o.id)}
-          className={clsx("rounded-full px-3 py-1 text-[13px] font-medium", value === o.id ? "bg-ink text-on-ink" : "text-mute hover:text-fg")}>
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <>
+      {x.blocked && <BlockedTag />}
+      {x.subs[1] > 0 && <span className={clsx("inline-flex items-center gap-1 tabular", x.subs[0] === x.subs[1] ? "text-ok" : "text-mute")} title={t("Sub-tasks")}><Branch size={12} />{x.subs[0]}/{x.subs[1]}<span className="sr-only"> {t("Sub-tasks")}</span></span>}
+      {x.checks[1] > 0 && <span className={clsx("inline-flex items-center gap-1 tabular", x.checks[0] === x.checks[1] ? "text-ok" : "text-mute")} title={t("Checklist")}><CheckSquare size={12} />{x.checks[0]}/{x.checks[1]}<span className="sr-only"> {t("Checklist")}</span></span>}
+      {x.repeats && <span className="text-mute" title={t("Repeats")}><Repeat size={12} /><span className="sr-only">{t("Repeats")}</span></span>}
+    </>
   );
+}
+
+export function BlockedTag() {
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-warn-soft px-1.5 py-0.5 text-micro text-warn" title={t("Waiting on a task that isn't done")}>
+      <Warning size={11} aria-hidden /> {t("Blocked")}
+    </span>
+  );
+}
+
+/** A date that saves as it is picked. Typing a year passes through 0002, 0020 and 0202: those stay in the field and aren't saved. */
+export function DateInput({ value, onSave, ...rest }: Omit<ComponentProps<"input">, "value" | "onChange" | "type"> & { value: string; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return <input {...rest} type="date" value={text} onChange={(e) => { const v = e.target.value; setText(v); if (!v || v >= "1970") onSave(v); }} />;
 }

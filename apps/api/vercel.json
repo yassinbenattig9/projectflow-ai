@@ -4,5 +4,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "public",
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "regions": ["fra1"],
   "crons": [{ "path": "/cron/jobs", "schedule": "0 3 * * *" }]
 }

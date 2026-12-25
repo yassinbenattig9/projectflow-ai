@@ -11,7 +11,7 @@ export function contextFrom(pathname: string, search: string): PageContext {
   if (ticket) return { ticketId: ticket };
   const project = pathname.match(new RegExp(`^/app/projects/(${UUID})`, "i"))?.[1];
   if (project) return { projectId: project };
-  if (/^\/app\/my-work\/?$/.test(pathname)) return { page: "my-work" };
+  if (/^\/app(\/my-work)?\/?$/.test(pathname)) return { page: "my-work" };
   return {};
 }
 

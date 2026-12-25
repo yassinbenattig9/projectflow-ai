@@ -8,6 +8,8 @@ import { useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import type { Role } from "../../lib/types";
 import { ROLES, asError, roleLabel } from "../admin/kit";
+import { JoinByDomain } from "../security/JoinByDomain";
+import { useCreationBlocked } from "../workspaces/lib";
 import { TEMPLATES, allZones, defaultZone, parseEmails, type Template } from "./lib";
 
 const TEMPLATE_TEXT: Record<Template, { title: () => string; body: () => string }> = {
@@ -24,21 +26,29 @@ export default function Start() {
   const { session, ready, me, signOut } = useSession();
   const [step, setStep] = useState(0);
   const [orgId, setOrgId] = useState<string | null>(null);
+  const blocked = useCreationBlocked(step === 0);
 
-  if (!ready) return <div className="grid min-h-[100svh] place-items-center text-mute"><Spinner size={18} /></div>;
+  if (!ready || (session && blocked.isLoading)) return <div className="grid min-h-[100svh] place-items-center text-mute"><Spinner size={18} /></div>;
   if (!session) return <Navigate to="/signup" replace />;
-  if (me && !orgId) return <Navigate to="/app" replace />; // already in a workspace (the app shows one at a time)
 
   return (
     <div className="min-h-[100svh] px-6 py-8 md:px-14">
       <div className="flex items-center justify-between gap-3">
-        <Link to="/" className="inline-flex w-fit items-center gap-2 text-[16px] font-semibold tracking-[-0.03em]"><Logo size={22} />ProjectFlow</Link>
+        <Link to="/" className="inline-flex w-fit items-center gap-2 text-[16px] font-semibold tracking-[-0.03em]"><Logo size={22} /><span className="max-sm:sr-only">ProjectFlow</span></Link>
         <div className="flex items-center gap-3">
           <PrefsSwitch />
-          {step === 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void signOut()}>{t("Sign out")}</button>}
+          {step === 0 && (me ? <Link to="/app" className="btn btn-ghost btn-sm min-w-0"><span className="max-w-[40vw] truncate">{t("Back to {name}", { name: me.orgName })}</span></Link>
+            : <button type="button" className="btn btn-ghost btn-sm whitespace-nowrap" onClick={() => void signOut()}>{t("Sign out")}</button>)}
         </div>
       </div>
       <main className="mx-auto w-full max-w-[720px] py-12">
+        {step === 0 && <JoinByDomain />}
+        {step === 0 && blocked.data ? (
+          <section>
+            <h1 className="animate-rise text-[34px] font-medium leading-[1.08] tracking-[-0.04em]">{t("You can't create a workspace right now")}</h1>
+            <p className="mt-2 text-mute first-letter:uppercase">{t(blocked.data)}</p>
+          </section>
+        ) : <>
         <ol className="mb-8 flex flex-wrap gap-2 text-[13px]" aria-label={t("Setup steps")}>
           {STEPS.map((label, i) => (
             <li key={i} aria-current={i === step ? "step" : undefined}
@@ -53,9 +63,10 @@ export default function Start() {
           <section>
             <h1 className="animate-rise text-[34px] font-medium leading-[1.08] tracking-[-0.04em]">{t("Your workspace is ready")}</h1>
             <p className="mt-2 text-mute">{t("Your catalogue, SLA policies, knowledge base sections and two example automations are in place. Adjust them any time in Settings.")}</p>
-            <Link to="/app" replace className="btn btn-solid mt-8 h-12 w-full sm:w-auto sm:px-8">{t("Go to Overview")} <Arrow size={15} /></Link>
+            <Link to="/app" replace className="btn btn-solid mt-8 h-12 w-full sm:w-auto sm:px-8">{t("Go to Home")} <Arrow size={15} /></Link>
           </section>
         )}
+        </>}
       </main>
     </div>
   );
@@ -63,6 +74,7 @@ export default function Start() {
 
 function WorkspaceStep({ onCreated }: { onCreated: (orgId: string) => void }) {
   const qc = useQueryClient();
+  const { switchTo } = useSession();
   const { zone: initialZone, zones } = useMemo(() => defaultZone(allZones()), []);
   const [name, setName] = useState("");
   const [zone, setZone] = useState(initialZone);
@@ -76,8 +88,10 @@ function WorkspaceStep({ onCreated }: { onCreated: (orgId: string) => void }) {
     },
     onSuccess: (id) => {
       setLang(getLang()); // keep the creator's UI language: members who never chose one start in the workspace language
+      switchTo(id); // the app opens on the new workspace
       onCreated(id);
       void qc.invalidateQueries({ queryKey: ["me"] });
+      void qc.invalidateQueries({ queryKey: ["workspace-blocked"] });
     },
   });
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate(); };
@@ -167,7 +181,7 @@ function InviteStep({ orgId, onNext }: { orgId: string; onNext: () => void }) {
   return (
     <section>
       <h1 className="animate-rise text-[34px] font-medium leading-[1.08] tracking-[-0.04em]">{t("Invite your teammates")}</h1>
-      <p className="mt-2 text-mute">{t("Each person gets a personal link that works once, for 7 days. ProjectFlow doesn't email it: copy it and send it yourself.")}</p>
+      <p className="mt-2 text-mute">{t("Each person gets a personal link that works once, for 7 days. You can also copy it and send it yourself.")}</p>
       <form onSubmit={submit} className="mt-8 space-y-3">
         <div>
           <label htmlFor="ob-emails" className="label">{t("Email addresses")}</label>

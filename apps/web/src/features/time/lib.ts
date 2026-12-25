@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../../components/ui";
-import { ticketRef, useLive } from "../../lib/data";
+import { allRows, ticketRef, useLive } from "../../lib/data";
 import { getLang, locale, t } from "../../lib/prefs";
+import { useSession } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
 
 export interface Item { task_id: string | null; ticket_id: string | null; category_id: string | null }
@@ -71,7 +72,7 @@ export const itemLabel = (e: Pick<Entry, "tasks" | "tickets" | "time_categories"
 export const itemRef = (e: Pick<Entry, "tasks" | "tickets" | "time_categories">) =>
   e.tickets ? ticketRef(e.tickets.number) : e.tasks?.title ?? e.time_categories?.name ?? "";
 export const itemLink = (e: Partial<Item>) =>
-  e.ticket_id ? `/app/tickets/${e.ticket_id}` : e.task_id ? `/app/my-work?task=${e.task_id}` : undefined;
+  e.ticket_id ? `/app/tickets/${e.ticket_id}` : e.task_id ? `/app?task=${e.task_id}` : undefined;
 
 // ─── numbers in the user's language: "132.5h" / "132,5 h", "52%" / "52 %"
 export const fmtHours = (min: number) =>
@@ -93,6 +94,7 @@ export function useTimeLive(userId: string) {
   useLive("timesheet_weeks", [["time"]], `user_id=eq.${userId}`);
 }
 
+/** My running timer. There is one per person, so it may be in another of my workspaces: say which with useElsewhere. */
 export function useRunning(userId: string) {
   return useQuery({
     queryKey: ["time", "running", userId],
@@ -104,12 +106,18 @@ export function useRunning(userId: string) {
   });
 }
 
-/** Weeks I can no longer edit (submitted or approved). */
-export function useLockedWeeks(userId: string) {
+/** The name of an entry's workspace when it isn't the one on screen, else null. */
+export function useElsewhere() {
+  const { me, workspaces } = useSession();
+  return (e: { org_id: string }) => (e.org_id === me?.membership.org_id ? null : workspaces.find((w) => w.org_id === e.org_id)?.orgName ?? null);
+}
+
+/** Weeks I can no longer edit in this workspace (submitted or approved). */
+export function useLockedWeeks(orgId: string, userId: string) {
   return useQuery({
-    queryKey: ["time", "locked", userId],
+    queryKey: ["time", "locked", orgId, userId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("timesheet_weeks").select("week_start").eq("user_id", userId).in("status", ["submitted", "approved"]);
+      const { data, error } = await supabase.from("timesheet_weeks").select("week_start").eq("org_id", orgId).eq("user_id", userId).in("status", ["submitted", "approved"]);
       if (error) throw error;
       return new Set(data.map((w) => w.week_start as string));
     },
@@ -139,11 +147,11 @@ export function useOrgWork(orgId: string) {
     queryFn: async () => {
       const [o, m] = await Promise.all([
         supabase.from("organizations").select("daily_hours, work_days").eq("id", orgId).single(),
-        supabase.from("memberships").select("user_id, daily_hours").eq("org_id", orgId).not("daily_hours", "is", null),
+        allRows<{ user_id: string; daily_hours: number }>((a, b) =>
+          supabase.from("memberships").select("user_id, daily_hours").eq("org_id", orgId).not("daily_hours", "is", null).order("user_id").range(a, b)),
       ]);
       if (o.error) throw o.error;
-      if (m.error) throw m.error;
-      const own = new Map((m.data as { user_id: string; daily_hours: number }[]).map((x) => [x.user_id, Math.round(Number(x.daily_hours) * 60)]));
+      const own = new Map(m.map((x) => [x.user_id, Math.round(Number(x.daily_hours) * 60)]));
       const dayMinutes = Math.round(Number(o.data.daily_hours) * 60);
       return { dayMinutes, dailyHours: Number(o.data.daily_hours), own, minutesFor: (uid: string) => own.get(uid) ?? dayMinutes, days: new Set(o.data.work_days as number[]) };
     },
@@ -171,9 +179,9 @@ export function useLeaveDays(orgId: string, from: string, to: string) {
   return useQuery({
     queryKey: ["time", "leave-days", orgId, from, to],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("approved_leave_days", { p_org: orgId, p_from: from, p_to: to });
-      if (error) throw error;
-      return new Map((data as { user_id: string; day: string; half: boolean }[]).map((r) => [`${r.user_id}|${r.day}`, r.half]));
+      const rows = await allRows<{ user_id: string; day: string; half: boolean }>((a, b) =>
+        supabase.rpc("approved_leave_days", { p_org: orgId, p_from: from, p_to: to }).order("user_id").order("day").range(a, b));
+      return new Map(rows.map((r) => [`${r.user_id}|${r.day}`, r.half]));
     },
   });
 }

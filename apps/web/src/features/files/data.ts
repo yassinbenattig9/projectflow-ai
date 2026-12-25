@@ -5,7 +5,7 @@ import { BUCKET, mimeOf, objectPath, type FileEntity } from "./lib";
 
 export interface Attachment {
   id: string; org_id: string; entity_type: FileEntity; entity_id: string; storage_path: string;
-  filename: string; size_bytes: number; mime_type: string; uploaded_by: string; created_at: string;
+  filename: string; size_bytes: number; mime_type: string; uploaded_by: string | null; contact_id: string | null; shared: boolean; created_at: string;
 }
 export interface Doc {
   id: string; org_id: string; project_id: string; parent_id: string | null; title: string; body: string;

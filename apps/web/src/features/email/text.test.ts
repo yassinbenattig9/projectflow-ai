@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { setLang } from "../../lib/prefs";
-import { checkSummary, reasonText } from "./text";
+import { checkSummary, jobLabel, reasonText } from "./text";
 
 const r = (o: Partial<Parameters<typeof checkSummary>[0]> = {}) => ({ created: 0, needs_review: 0, ignored: 0, commented: 0, duplicate: 0, failed: 0, error: null, ...o });
 afterEach(() => setLang("en"));
@@ -12,6 +13,9 @@ describe("email intake text", () => {
     expect(checkSummary(r({ needs_review: 1, failed: 2 }))).toBe("1 new, 0 filed, 1 to review · 2 could not be read");
     setLang("fr");
     expect(checkSummary(r({ created: 2, needs_review: 1 }))).toBe("3 nouveaux, 2 classés, 1 à examiner");
+  });
+  it("names every job the server runs", () => {
+    for (const [, job] of readFileSync("../api/src/jobs/runner.ts", "utf8").matchAll(/name: "([a-z-]+)", everyS/g)) expect(jobLabel(job!)).not.toBe(job);
   });
   it("translates the fixed reasons the database and the heuristic store", () => {
     setLang("fr");

@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Arrow, Logo } from "../components/icons";
 import { Avatar, ErrorNote, PrefsSwitch, Spinner } from "../components/ui";
+import { SocialButtons } from "../features/security/SocialButtons";
+import { useCaptcha } from "../features/security/captcha";
+import { authError, safeNext } from "../features/security/lib";
 import { t } from "../lib/prefs";
 import { useSession } from "../lib/session";
 import { supabase } from "../lib/supabase";
@@ -22,17 +25,20 @@ export default function Login() {
   const { session, ready } = useSession();
   const [params] = useSearchParams();
   const nav = useNavigate();
+  const from = (useLocation().state as { from?: string } | null)?.from ?? safeNext(params.get("next")) ?? "/app"; // the page they asked for before signing in
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
+  const captcha = useCaptcha();
 
   async function signIn(mail: string, pass: string, key: string) {
     setBusy(key); setError(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: mail, password: pass });
+    const { error } = await supabase.auth.signInWithPassword({ email: mail, password: pass, options: { captchaToken: captcha.token } });
+    captcha.reset();
     setBusy(null);
-    if (error) setError(new Error(error.message === "Invalid login credentials" ? t("That email and password don't match. Check both and try again.") : error.message));
-    else nav("/app", { replace: true });
+    if (error) setError(new Error(error.message === "Invalid login credentials" ? t("That email and password don't match. Check both and try again.") : authError(error).message));
+    else nav(from, { replace: true });
   }
 
   const as = params.get("as");
@@ -41,7 +47,7 @@ export default function Login() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [as, ready]);
 
-  if (ready && session) return <Navigate to="/app" replace />;
+  if (ready && session) return <Navigate to={from} replace />;
 
   const submit = (e: FormEvent) => { e.preventDefault(); void signIn(email.trim(), password, "form"); };
 
@@ -67,9 +73,11 @@ export default function Login() {
               </div>
               <input id="password" className="field" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
+            {captcha.widget}
             <ErrorNote error={error} />
-            <button className="btn btn-solid mt-2 h-12 w-full" disabled={!!busy}>{busy === "form" ? <Spinner /> : <>{t("Sign in")} <Arrow size={15} /></>}</button>
+            <button className="btn btn-solid mt-2 h-12 w-full" disabled={!!busy || !captcha.ready}>{busy === "form" ? <Spinner /> : <>{t("Sign in")} <Arrow size={15} /></>}</button>
           </form>
+          <SocialButtons next={`/login?next=${encodeURIComponent(from)}`} />
           <p className="mt-6 text-center text-[14px] text-mute">{t("No workspace yet?")} <Link to="/signup" className="font-medium text-fg underline-offset-4 hover:underline">{t("Create one")}</Link></p>
         </div>
       </section>

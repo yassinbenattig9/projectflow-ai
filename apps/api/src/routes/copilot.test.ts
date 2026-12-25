@@ -318,3 +318,19 @@ describe("POST /ai/copilot/chat", () => {
     expect((await post(a, { orgId: "nope", message: "" })).status).toBe(400);
   });
 });
+
+describe("replies that leave the company", () => {
+  const kb = [{ id: "50000000-0000-4000-a000-000000000001", slug: "vpn", title: "VPN gateway", summary: "", snippet: "" }];
+  const db = (contact_id: string | null, open: unknown[]) => fakeDb({ tickets: [{ id: TICKET, number: 42, title: "VPN", status: "assigned", contact_id }], "rpc.kb_search": kb, kb_articles: open });
+  const reply = async (contact_id: string | null, open: unknown[], internal = false) => {
+    const t = tools.createTools(ctx(db(contact_id, open)));
+    await t.execute("search_kb", { query: "vpn" });
+    return t.execute("propose_comment", { ticket: "42", body: "Restart the gateway.", internal });
+  };
+  it("refuses a public reply to a contact once an internal article was read, and only then", async () => {
+    await expect(reply("c1", [])).rejects.toThrow(/customer outside the company/);
+    await expect(reply("c1", [], true)).resolves.toMatchObject({ proposed: true });
+    await expect(reply("c1", kb)).resolves.toMatchObject({ proposed: true });
+    await expect(reply(null, [])).resolves.toMatchObject({ proposed: true });
+  });
+});

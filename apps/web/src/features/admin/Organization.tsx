@@ -5,9 +5,11 @@ import { ErrorNote, useToast } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
+import { DeleteSection, ExportSection } from "../lifecycle/WorkspaceZone";
 import { Section, SaveButton, must } from "./kit";
 
-interface Org { name: string; timezone: string; work_start: string; work_end: string; work_days: number[]; default_capacity: number }
+interface Org { name: string; timezone: string; work_start: string; work_end: string; work_days: number[]; default_capacity: number;
+  default_lang: "en" | "fr"; auto_close_resolved_hours: number; auto_close_pending_days: number }
 const DAYS = [
   { n: 1, short: () => t("Mon") }, { n: 2, short: () => t("Tue") }, { n: 3, short: () => t("Wed") }, { n: 4, short: () => t("Thu") },
   { n: 5, short: () => t("Fri") }, { n: 6, short: () => t("Sat") }, { n: 7, short: () => t("Sun") },
@@ -21,7 +23,7 @@ export default function Organization() {
   const key = ["admin", "org", me.orgId];
   const { data, error } = useQuery({
     queryKey: key,
-    queryFn: () => must(supabase.from("organizations").select("name, timezone, work_start, work_end, work_days, default_capacity").eq("id", me.orgId).single()) as Promise<Org>,
+    queryFn: () => must(supabase.from("organizations").select("name, timezone, work_start, work_end, work_days, default_capacity, default_lang, auto_close_resolved_hours, auto_close_pending_days").eq("id", me.orgId).single()) as Promise<Org>,
   });
   const [form, setForm] = useState<Org | null>(null);
   useEffect(() => { if (data) setForm({ ...data, work_start: hhmm(data.work_start), work_end: hhmm(data.work_end) }); }, [data]);
@@ -46,6 +48,7 @@ export default function Organization() {
   const submit = (e: FormEvent) => { e.preventDefault(); if (!badHours && form.work_days.length) save.mutate(form); };
 
   return (
+    <div className="space-y-6">
     <form onSubmit={submit} className="space-y-6">
       <Section title={t("Organization")} hint={t("The name everyone sees in the sidebar and in invitations.")}>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -58,6 +61,14 @@ export default function Organization() {
             <select id="org-tz" className="field" value={form.timezone} onChange={(e) => set("timezone", e.target.value)}>
               {(zones.includes(form.timezone) ? zones : [form.timezone, ...zones]).map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
             </select>
+          </div>
+          <div>
+            <label htmlFor="org-lang" className="label">{t("Language of the workspace")}</label>
+            <select id="org-lang" className="field" value={form.default_lang} onChange={(e) => set("default_lang", e.target.value as Org["default_lang"])} aria-describedby="org-lang-hint">
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+            </select>
+            <p id="org-lang-hint" className="mt-1.5 text-[13px] text-mute">{t("Used for new members, for emails, and for what the AI writes on its own.")}</p>
           </div>
         </div>
       </Section>
@@ -105,8 +116,25 @@ export default function Organization() {
         </div>
       </Section>
 
+      <Section title={t("Closing tickets automatically")} hint={t("A solved ticket can be reopened until it closes. A ticket waiting for its requester closes when no answer comes.")}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="org-close-solved" className="label">{t("Hours after it is solved")}</label>
+            <input id="org-close-solved" type="number" className="field tabular" min={1} max={720} required value={form.auto_close_resolved_hours}
+              onChange={(e) => set("auto_close_resolved_hours", Number(e.target.value))} />
+          </div>
+          <div>
+            <label htmlFor="org-close-pending" className="label">{t("Days without an answer from the requester")}</label>
+            <input id="org-close-pending" type="number" className="field tabular" min={1} max={90} required value={form.auto_close_pending_days}
+              onChange={(e) => set("auto_close_pending_days", Number(e.target.value))} />
+          </div>
+        </div>
+      </Section>
+
       <ErrorNote error={save.error} />
       <div className="flex justify-end"><SaveButton busy={save.isPending} disabled={badHours || !form.work_days.length}>{t("Save settings")}</SaveButton></div>
     </form>
+    {me.role === "admin" && <><ExportSection /><DeleteSection /></>}
+    </div>
   );
 }

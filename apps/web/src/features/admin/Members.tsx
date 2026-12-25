@@ -7,11 +7,18 @@ import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { api, supabase } from "../../lib/supabase";
 import type { Role } from "../../lib/types";
+import { Handover, type Leaver } from "../lifecycle/Handover";
 import { AVAILABILITY_TONE, Dot, ROLES, Section, SaveButton, asError, availabilityLabel, must, roleLabel, useConfirm, useMembers, type Member } from "./kit";
 
-interface Account { user_id: string; email: string | null; last_sign_in_at: string | null }
-interface Invitation { id: string; email: string; role: Role; token: string; created_at: string; expires_at: string; invited_by: string | null }
+interface Account { user_id: string; email: string | null; last_sign_in_at: string | null }import { ResendInvitation } from "../email/InvitationEmail";
 
+interface Invitation { id: string; email: string; role: Role; token: string; created_at: string; expires_at: string; invited_by: string | null;
+  /** The latest email of this invitation (mail_outbox.status); null or 'disabled': none was sent. */
+  email_status?: string | null }
+
+const INVITE_COLS = "id, email, role, token, created_at, expires_at, invited_by, email_status";
+const mailText = (s: string | null | undefined) => (s === "sent" || s === "delivered" ? t("email sent") : s === "queued" ? t("email on its way")
+  : !s || s === "disabled" ? t("not emailed: copy the link") : t("email failed: copy the link instead"));
 const inviteLink = (token: string) => `${location.origin}/invite/${token}`;
 
 export default function Members() {
@@ -28,7 +35,6 @@ function MemberList() {
   const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
-  const [confirm, dialog] = useConfirm();
   const key = ["admin", "members", me.orgId];
   useLive("memberships", [key, ["people", me.orgId]], `org_id=eq.${me.orgId}`);
   const { data: members, isPending, error } = useMembers(me.orgId);
@@ -62,21 +68,7 @@ function MemberList() {
     onSuccess: () => toast(t("Saved")),
     onSettled: () => { void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["people", me.orgId] }); },
   });
-  const remove = useMutation({
-    mutationFn: (user_id: string) => must(supabase.from("memberships").delete().eq("org_id", me.orgId).eq("user_id", user_id)),
-    onSuccess: () => { toast(t("Member removed")); void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["people", me.orgId] }); },
-    onError: (e) => toast(asError(e).message, "bad"),
-  });
-
-  async function askRemove(m: Member) {
-    const ok = await confirm({
-      title: t("Remove {name}?", { name: m.profiles.full_name }),
-      body: t("{name} loses access to {org} right away, along with their skills and team places. Tickets and history they worked on stay as they are.", { name: m.profiles.full_name, org: me.orgName }),
-      action: t("Remove {name}", { name: m.profiles.full_name.split(" ")[0]! }),
-      danger: true,
-    });
-    if (ok) remove.mutate(m.user_id);
-  }
+  const [leaver, setLeaver] = useState<Leaver | null>(null);
 
   const roleChoices = (m: Member) => ROLES.filter((r) => me.role === "admin" || r !== "admin" || m.role === "admin");
   const canEdit = (m: Member) => me.isLead && (me.role === "admin" || m.role !== "admin");
@@ -85,7 +77,7 @@ function MemberList() {
     <Section title={t("Members")} hint={me.isLead
       ? t("Roles decide what people can do. Capacity is how many points of work routing gives someone at once.")
       : t("Everyone in {org}. Only managers and admins can change roles.", { org: me.orgName })}>
-      {dialog}
+      <Handover who={leaver} onClose={() => setLeaver(null)} onDone={() => setLeaver(null)} />
       <ErrorNote error={error} />
       {accountsError && <div className="mb-3"><ErrorNote error={new Error(t("Emails and last sign-in times couldn't be loaded: {reason}", { reason: accountsError.message }))} /></div>}
       {isPending ? <div className="space-y-2">{Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-12" />)}</div>
@@ -96,7 +88,7 @@ function MemberList() {
               const self = m.user_id === me.id;
               const memberTeams = teams.get(m.user_id) ?? [];
               return (
-                <li key={m.user_id} className="grid gap-x-4 gap-y-2.5 py-3 md:grid-cols-[minmax(0,1fr)_132px_104px_120px_76px] md:items-center">
+                <li key={m.user_id} className="grid gap-x-4 gap-y-2.5 py-3 xl:grid-cols-[minmax(0,1fr)_132px_104px_120px_76px] xl:items-center">
                   <span className="flex min-w-0 items-center gap-3">
                     <Avatar name={m.profiles.full_name} color={m.profiles.avatar_color} size={32} />
                     <span className="min-w-0">
@@ -114,7 +106,7 @@ function MemberList() {
                       )}
                     </span>
                   </span>
-                  <span className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-11 md:contents">
+                  <span className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-11 xl:contents">
                     {canEdit(m) ? (
                       <select className="field !h-8 !w-[132px] !py-0 text-[13.5px]" aria-label={t("Role of {name}", { name: m.profiles.full_name })}
                         value={m.role} onChange={(e) => patch.mutate({ user_id: m.user_id, values: { role: e.target.value as Role } })}>
@@ -130,9 +122,9 @@ function MemberList() {
                     <span className="text-[12.5px] text-mute">
                       {me.isLead && acc && (acc.last_sign_in_at ? t("Last sign-in {x}", { x: ago(acc.last_sign_in_at) }) : t("Never signed in"))}
                     </span>
-                    <span className="md:text-right">
+                    <span className="xl:text-right">
                       {me.isLead && !self && canEdit(m) && (
-                        <button className="btn btn-quiet btn-sm !px-2" onClick={() => void askRemove(m)} aria-label={t("Remove {name}", { name: m.profiles.full_name })}>
+                        <button className="btn btn-quiet btn-sm !px-2" onClick={() => setLeaver({ user_id: m.user_id, role: m.role, name: m.profiles.full_name })} aria-label={t("Remove {name}", { name: m.profiles.full_name })}>
                           {t("Remove")}
                         </button>
                       )}
@@ -170,7 +162,7 @@ function Invitations() {
   useLive("invitations", [key], `org_id=eq.${me.orgId}`);
   const { data: invites = [], isPending, error } = useQuery({
     queryKey: key,
-    queryFn: () => must(supabase.from("invitations").select("id, email, role, token, created_at, expires_at, invited_by")
+    queryFn: () => must(supabase.from("invitations").select(INVITE_COLS)
       .eq("org_id", me.orgId).is("accepted_at", null).is("revoked_at", null).order("created_at", { ascending: false })) as Promise<Invitation[]>,
   });
   const [email, setEmail] = useState("");
@@ -179,7 +171,7 @@ function Invitations() {
 
   const create = useMutation({
     mutationFn: () => (must(supabase.from("invitations").insert({ org_id: me.orgId, email: email.trim(), role })
-      .select("id, email, role, token, created_at, expires_at, invited_by").single()) as Promise<Invitation>).catch((e: Error) => {
+      .select(INVITE_COLS).single()) as Promise<Invitation>).catch((e: Error) => {
       throw /invitations_open/.test(e.message) ? new Error(t("{email} already has a pending invitation.", { email: email.trim() })) : e;
     }),
     onSuccess: (inv) => { setFresh(inv); setEmail(""); void qc.invalidateQueries({ queryKey: key }); },
@@ -210,11 +202,8 @@ function Invitations() {
   const roles = ROLES.filter((r) => me.role === "admin" || r !== "admin");
 
   return (
-    <Section title={t("Invitations")} hint={t("Create a personal link and send it however you like. It works once, for that address, for 7 days.")}>
+    <Section title={t("Invitations")} hint={t("They get a personal link that works once, for that address, for 7 days. You can also copy it and send it yourself.")}>
       {dialog}
-      <p className="mb-4 rounded-xl bg-fg/[.04] px-3.5 py-2.5 text-[13.5px] text-mute">
-        {t("ProjectFlow doesn't email invitations yet: copy the link and send it yourself, by email or chat.")}
-      </p>
       <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto] sm:items-end">
         <div>
           <label htmlFor="inv-email" className="label">{t("Email address")}</label>
@@ -226,13 +215,15 @@ function Invitations() {
             {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </select>
         </div>
-        <SaveButton busy={create.isPending}><Plus size={15} /> {t("Create invite link")}</SaveButton>
+        <SaveButton busy={create.isPending}><Plus size={15} /> {t("Invite")}</SaveButton>
       </form>
       <div className="mt-3"><ErrorNote error={create.error} /></div>
 
       {fresh && (
         <div className="mt-4 rounded-xl border border-line bg-fg/[.03] p-4" role="status">
-          <p className="text-[14px]">{t("Invitation ready for {email}. Copy the link and send it to them.", { email: fresh.email })}</p>
+          <p className="text-[14px]">{["queued", "sent", "delivered"].includes((invites.find((x) => x.id === fresh.id) ?? fresh).email_status ?? "")
+            ? t("Invitation created for {email}. The email is on its way; you can also copy the link.", { email: fresh.email })
+            : t("Invitation created for {email}. Copy the link and send it to them.", { email: fresh.email })}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <button type="button" className="btn btn-solid btn-sm !h-9 shrink-0" onClick={() => void copy(fresh.token)}>{t("Copy link")}</button>
             <input readOnly className="field tabular !h-9 min-w-0 flex-1 text-[13px]" value={inviteLink(fresh.token)} aria-label={t("Invite link")} onFocus={(e) => e.target.select()} />
@@ -256,8 +247,10 @@ function Invitations() {
                     {roleLabel(inv.role)} · {expired
                       ? <span className="text-bad">{t("expired {x}", { x: ago(inv.expires_at) })}</span>
                       : t("expires {date}", { date: new Date(inv.expires_at).toLocaleDateString(locale(), { day: "numeric", month: "short" }) })}
+                    {!expired && <> · {mailText(inv.email_status)}</>}
                   </span>
                 </span>
+                {inv.email_status && inv.email_status !== "disabled" && <ResendInvitation id={inv.id} email={inv.email} />}
                 {!expired && <button className="btn btn-ghost btn-sm" onClick={() => void copy(inv.token)}>{t("Copy link")}</button>}
                 <button className="btn btn-quiet btn-sm" onClick={() => void askRevoke(inv)} aria-label={t("Revoke the invitation for {email}", { email: inv.email })}>
                   <X size={14} /> {expired ? t("Clear") : t("Revoke")}

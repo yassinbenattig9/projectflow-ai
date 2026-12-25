@@ -75,7 +75,7 @@ export default function FieldsAdmin() {
   return (
     <Page wide>
       {dialog}
-      <PageHeader eyebrow={t("Workspace")} title={t("Shape every")} accent={t("request.")}>
+      <PageHeader title={t("Request fields")}>
         {t("Ask for the details each team needs, such as a cost centre, an asset tag or a start date.")}
       </PageHeader>
       <Section title={t("Fields")} hint={t("Shown on the new request form and on each ticket. Fields tied to an application appear only for requests about it.")}
@@ -131,7 +131,7 @@ function FieldForm({ draft: d, setDraft, apps, busy, error, onCancel, onSubmit }
     <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="fd-label" className="label">{t("Label")}</label>
+          <label htmlFor="fd-label" className="label">{t("Label##field")}</label>
           <input id="fd-label" className="field" required maxLength={80} autoFocus value={d.label}
             onChange={(e) => set({ label: e.target.value, ...(d.keyTouched ? {} : { key: slug(e.target.value) }) })} />
         </div>
@@ -173,7 +173,7 @@ function FieldForm({ draft: d, setDraft, apps, busy, error, onCancel, onSubmit }
           <ul className="space-y-2">
             {d.options.map((o, i) => (
               <li key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                <input className="field" required maxLength={80} aria-label={t("Option {n} label", { n: i + 1 })} placeholder={t("Label")} value={o.label}
+                <input className="field" required maxLength={80} aria-label={t("Option {n} label", { n: i + 1 })} placeholder={t("Label##field")} value={o.label}
                   onChange={(e) => setOpt(i, { label: e.target.value })} />
                 <input className="field" maxLength={80} lang="fr" aria-label={t("Option {n} label in French", { n: i + 1 })} placeholder={t("Label in French")} value={o.label_fr ?? ""}
                   onChange={(e) => setOpt(i, { label_fr: e.target.value })} />

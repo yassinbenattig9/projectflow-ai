@@ -53,8 +53,8 @@ describe("schema + seed", () => {
     expect(cols.rows).toEqual([
       { table_name: "projects", privilege_type: "INSERT", cols: "description,domain,org_id,owner_id,title" },
       { table_name: "projects", privilege_type: "UPDATE", cols: "decision_comment,description,domain,status,title" },
-      { table_name: "tickets", privilege_type: "INSERT", cols: "application_id,description,intervention_type_id,org_id,priority,requester_id,title" },
-      { table_name: "tickets", privilege_type: "UPDATE", cols: "application_id,assignee_id,description,intervention_type_id,priority,rating,rating_comment,status,title" },
+      { table_name: "tickets", privilege_type: "INSERT", cols: "application_id,contact_id,description,intervention_type_id,org_id,priority,requester_id,title" },
+      { table_name: "tickets", privilege_type: "UPDATE", cols: "application_id,assignee_id,description,intervention_type_id,priority,rating,rating_comment,status,status_id,title" },
     ]);
   });
 

@@ -130,10 +130,12 @@ describe("email intake: forged senders and loops (S-3)", () => {
 });
 
 describe("email intake: a lead decides", () => {
-  it("creates the ticket on the sender's behalf (or the lead's), once", () => as(LEILA, async (tx) => {
+  it("creates the ticket for the sender, as a member or as a contact, once", () => as(LEILA, async (tx) => {
     const e = await one<{ status: string; ticket_id: string; decided_by: string }>(tx, `select status, ticket_id, decided_by from public.email_intake_decide($1, true)`, [REVIEW]);
     expect(e).toMatchObject({ status: "created", decided_by: LEILA });
-    expect(await one(tx, `select requester_id from public.tickets where id = $1`, [e.ticket_id])).toEqual({ requester_id: LEILA });
+    // the sender is nobody here: their ticket is theirs, not the lead's
+    expect(await one(tx, `select t.requester_id, c.email = m.from_email as theirs from public.tickets t join public.contacts c on c.id = t.contact_id
+      join public.email_messages m on m.ticket_id = t.id where t.id = $1`, [e.ticket_id])).toEqual({ requester_id: null, theirs: true });
     await fails(tx.query(`select public.email_intake_decide($1, false)`, [REVIEW]), /already handled/);
   }));
 

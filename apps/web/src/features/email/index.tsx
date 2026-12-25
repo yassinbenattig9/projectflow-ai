@@ -3,6 +3,7 @@ import type { Feature } from "../registry";
 import { lazyPage } from "../../lib/lazyPage";
 
 const EmailIntake = lazyPage(() => import("./EmailIntake"));
+const MailSettings = lazyPage(() => import("./MailSettings"));
 const lead = (me: { isLead: boolean }) => me.isLead;
 
 export const Envelope = ({ size = 16 }: { size?: number }) => (
@@ -15,6 +16,7 @@ export const Envelope = ({ size = 16 }: { size?: number }) => (
 export const feature: Feature = {
   routes: [{ path: "email", element: <EmailIntake /> }],
   nav: [{ to: "/app/email", label: () => t("Email intake"), icon: <Envelope />, order: 87, section: "admin", show: lead }],
+  settings: [{ path: "email", label: () => t("Email"), section: "integrations", show: lead, Component: MailSettings }],
   commands: [
     { label: () => t("Email intake"), to: "/app/email", show: lead },
     // the page runs the check when it opens with ?check=1 (palette commands are links)

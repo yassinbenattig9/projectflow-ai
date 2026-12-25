@@ -1,180 +1,189 @@
-/** Sortable task table; staff get multi-select bulk edit (status, priority, assignee, due date, project). */
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+/** Task list, sorted, grouped and paged by the database: a table, or cards on a phone. Staff can select several rows and change them at once. */
 import clsx from "clsx";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Plus } from "../../components/icons";
-import { PriorityTag, useToast } from "../../components/ui";
+import { PriorityTag, QueryError, Skeleton } from "../../components/ui";
 import { COLUMNS, PRIORITY, usePeople } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
-import { errorText, supabase } from "../../lib/supabase";
 import type { Priority, TaskStatus } from "../../lib/types";
-import { PRIORITIES, TASK_STATUSES, canAddTo, isOverdue, useDeps, useLabels, useMoveTasks, useOpenTask, usePatchTasks, useProjectsLite, useTasks, type Label, type WorkTask } from "./data";
-import { ChevronDown, ChevronUp, Warning } from "./icons";
-import { blockedIds, progress, rankBetween, sortTasks, todayIso, type SortKey } from "./lib";
-import { Assignees, DueTag, LabelChip, TaskStatusTag } from "./ui";
+import { PRIORITIES, TASK_STATUSES, canAddTo, isOverdue, useAddTask, useLabels, useOpenTask, useProjectsLite, useSprints, useTaskActions, useTaskEdit, useTaskPage, type Label, type PageTask, type TaskPatch } from "./data";
+import { COL_NAME, useTaskFilters, useView } from "./Filters";
+import { ChevronDown, ChevronUp } from "./icons";
+import { todayIso, type Col, type SortKey } from "./lib";
+import { NoTasks, usePhone } from "./states";
+import { Assignees, DateInput, DueTag, LabelChip, TaskMarks, TaskStatusTag, shortDate } from "./ui";
 
-export function ListView({ tasks, projectId, showProject = true }: { tasks: WorkTask[]; projectId?: string; showProject?: boolean }) {
+const SORT_OF: Partial<Record<Col, SortKey>> = { status: "status", priority: "priority", due: "due", project: "project", created: "created" };
+const STEP = 50;
+
+export function ListView({ projectId }: { projectId?: string }) {
   const me = useMe();
-  const qc = useQueryClient();
-  const toast = useToast();
+  const phone = usePhone();
   const openTask = useOpenTask();
   const { data: people } = usePeople(me.orgId);
   const { data: labelList = [] } = useLabels(me.orgId);
   const { data: projects = [] } = useProjectsLite(me.orgId);
+  const [view, setView] = useView();
+  const { data: sprints = [] } = useSprints(me.orgId, view.group === "sprint");
   const labels = useMemo(() => new Map(labelList.map((l) => [l.id, l])), [labelList]);
-  const projectName = (id: string | null) => projects.find((p) => p.id === id)?.title ?? "";
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
-  const rows = useMemo(() => sortTasks(tasks, sort.key, sort.dir, projectName), [tasks, sort, projects]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const patch = usePatchTasks(me.orgId);
-  const move = useMoveTasks(me.orgId);
-  const { data: deps = [] } = useDeps(me.orgId);
-  const { data: everyTask } = useTasks(me.orgId); // blockers may sit outside the filtered rows
-  const blocked = useMemo(() => blockedIds(deps, everyTask ?? tasks), [deps, everyTask, tasks]);
-  const bulkEdit = me.isStaff; // requesters edit their own tasks one at a time, in the drawer
+  const { filters, active: filtered, clear } = useTaskFilters(projectId);
+  const group = projectId && view.group === "project" ? undefined : view.group;
+  const cols = view.cols.filter((c) => !(projectId && c === "project"));
+  const [more, setMore] = useState<Record<string, number>>({});
+  useEffect(() => setMore({}), [group]);
+  const step = group ? 20 : STEP;
+  const query = useTaskPage(me.orgId, { filters, group, sort: view.sort, desc: view.desc, limit: step, more });
+  const edit = useTaskEdit(me.orgId);
+  const act = useTaskActions(me.orgId);
+  const add = useAddTask(me.orgId);
   const today = todayIso();
   const id = useId();
+
+  const groups = useMemo(() => {
+    const order = group === "status" ? TASK_STATUSES as string[] : group === "priority" ? [...PRIORITIES].reverse() as string[] : null;
+    const name = (k: string) => group === "status" ? COLUMNS.find((c) => c.id === k)?.label ?? k : group === "priority" ? PRIORITY[k as Priority]?.label ?? k
+      : k === "none" ? { assignee: t("Unassigned"), project: t("No project"), label: t("No label"), sprint: t("Not in a sprint") }[group as string] ?? ""
+      : (group === "assignee" ? people?.get(k)?.full_name : group === "project" ? projects.find((p) => p.id === k)?.title : group === "label" ? labels.get(k)?.name : sprints.find((s) => s.id === k)?.name) ?? "—";
+    return (query.data?.groups ?? []).map((g) => ({ ...g, name: group ? name(g.key) : "" }))
+      .sort((a, b) => order ? order.indexOf(a.key) - order.indexOf(b.key) : +(a.key === "none") - +(b.key === "none") || a.name.localeCompare(b.name));
+  }, [query.data, group, people, projects, labels, sprints]);
+  const rows = useMemo(() => [...new Map(groups.flatMap((g) => g.tasks).map((x) => [x.id, x])).values()], [groups]); // a task with two assignees is in two groups
+
+  // ─── selection: only what is on screen
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const selected = rows.filter((r) => picked.has(r.id));
+  const allOn = rows.length > 0 && selected.length === rows.length;
   const all = useRef<HTMLInputElement>(null);
-
-  // drop selections that left the view (filters changed, task deleted)
-  useEffect(() => setSelected((s) => { const ids = new Set(tasks.map((x) => x.id)); const n = new Set([...s].filter((x) => ids.has(x))); return n.size === s.size ? s : n; }), [tasks]);
-  const allOn = rows.length > 0 && selected.size === rows.length;
-  useEffect(() => { if (all.current) all.current.indeterminate = selected.size > 0 && !allOn; }, [selected, allOn]);
-  const toggle = (tid: string, on: boolean) => setSelected((s) => { const n = new Set(s); if (on) n.add(tid); else n.delete(tid); return n; });
-  const ids = [...selected];
-
-  const bulk = (p: Parameters<typeof patch.mutate>[0]["patch"], msg: string) =>
-    patch.mutate({ ids, patch: p }, { onSuccess: () => toast(msg), onError: (e) => toast(e.message, "bad") });
-  const assignAll = useMutation({
-    mutationFn: async (user: string) => {
-      const { error } = await supabase.from("task_assignees").upsert(ids.map((task_id) => ({ task_id, user_id: user })), { onConflict: "task_id,user_id", ignoreDuplicates: true });
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: () => toast(t("Assigned {n} tasks", { n: ids.length })),
-    onError: (e) => toast(e.message, "bad"),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks", me.orgId] }),
-  });
+  useEffect(() => { if (all.current) all.current.indeterminate = selected.length > 0 && !allOn; });
+  const toggle = (tid: string, on: boolean) => setPicked((s) => { const n = new Set(s); if (on) n.add(tid); else n.delete(tid); return n; });
+  const bulk = (p: TaskPatch, text: string) => void edit(selected, p, text);
+  const n = selected.length;
 
   const [title, setTitle] = useState("");
-  const add = useMutation({
-    mutationFn: async (v: string) => {
-      const { error } = await supabase.from("tasks").insert({ org_id: me.orgId, project_id: projectId ?? null, title: v, created_by: me.id, rank: rankBetween(tasks.filter((x) => x.status === "todo").at(-1)?.rank) });
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: () => { setTitle(""); qc.invalidateQueries({ queryKey: ["tasks", me.orgId] }); toast(t("Task added")); },
-    onError: (e) => toast(e.message, "bad"),
-  });
-  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim()) add.mutate(title.trim()); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (title.trim()) add.mutate({ title: title.trim(), project_id: projectId ?? null }, { onSuccess: (tid) => { setTitle(""); openTask(tid); } }); };
 
-  const head = (key: SortKey, label: string, className?: string) => {
-    const on = sort.key === key;
+  const th = (key: SortKey | undefined, label: string) => {
+    const on = key && view.sort === key;
     return (
-      <th scope="col" className={clsx("px-3 py-2.5 text-left font-medium", className)} aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
-        <button type="button" className={clsx("inline-flex items-center gap-1 hover:text-fg", on && "text-fg")} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : 1 }))}>
-          {label}{on ? (sort.dir === 1 ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : <span className="w-3" />}
-        </button>
+      <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 text-left font-medium" aria-sort={!key ? undefined : on ? (view.desc ? "descending" : "ascending") : "none"}>
+        {key ? (
+          <button type="button" className={clsx("inline-flex items-center gap-1 hover:text-fg", on && "text-fg")} onClick={() => setView({ sort: key, dir: on && !view.desc ? "desc" : undefined })}>
+            {label}{on ? (view.desc ? <ChevronDown size={12} /> : <ChevronUp size={12} />) : <span className="w-3" />}
+          </button>
+        ) : label}
       </th>
     );
   };
-  const bulkSel = "h-8 rounded-full border border-line bg-surface px-3 text-[13px]";
+  const chips = (r: PageTask) => (r.task_labels ?? []).map((l) => labels.get(l.label_id)).filter((l): l is Label => !!l).map((l) => <LabelChip key={l.id} label={l} />);
+  const dash = <span className="text-dim">—</span>;
+  const cell: Record<Col, (r: PageTask) => ReactNode> = {
+    status: (r) => <TaskStatusTag status={r.status} />,
+    priority: (r) => <PriorityTag priority={r.priority} />,
+    assignees: (r) => <Assignees ids={r.task_assignees?.map((a) => a.user_id) ?? []} people={people} />,
+    due: (r) => (r.due_date ? <DueTag due={r.due_date} overdue={isOverdue(r, today)} /> : dash),
+    project: (r) => <span className="block max-w-48 truncate text-mute">{projects.find((p) => p.id === r.project_id)?.title ?? "—"}</span>,
+    labels: (r) => <span className="flex flex-wrap gap-1">{chips(r)}</span>,
+    start: (r) => (r.start_date ? shortDate(r.start_date) : dash),
+    estimate: (r) => (r.estimate_hours != null ? <span className="tabular">{r.estimate_hours} h</span> : dash),
+    points: (r) => (r.estimate_points != null ? <span className="tabular">{r.estimate_points}</span> : dash),
+    created: (r) => <span className="whitespace-nowrap text-mute">{new Date(r.created_at).toLocaleDateString()}</span>,
+  };
+  const name = (r: PageTask) => (
+    <>
+      {r.parent && <span className="block max-w-80 truncate text-small text-mute">{r.parent} ›</span>}
+      <button className={clsx("break-words text-left font-medium hover:underline", r.status === "done" && "text-mute line-through")} onClick={() => openTask(r.id)}>{r.title}</button>
+    </>
+  );
+  const moreButton = (g: { key: string; count: number; tasks: PageTask[]; name: string }) => {
+    const left = g.count - g.tasks.length;
+    return left > 0 && <button type="button" className="btn btn-quiet btn-sm" onClick={() => setMore((m) => ({ ...m, [g.key]: g.tasks.length + STEP }))}>
+      {t("Show {n} more of {total}", { n: Math.min(STEP, left), total: left })}{g.name && <span className="sr-only">{g.name}</span>}</button>;
+  };
+
+  // shortcut: one answer carries 1,000 rows at most; past that, "more" stops and filters are the way on
+  if (!query.data) return query.isError ? <QueryError error={query.error} onRetry={() => query.refetch()} /> : <Skeleton rows={8} />;
+  if (query.data.total === 0) return <NoTasks filtered={filtered} onClear={clear} projectId={projectId} />;
 
   return (
     <div>
-      {/* requesters ask for work through tickets, not quick tasks */}
-      {me.isStaff && <form onSubmit={submit} className="mb-3 flex gap-2">
-        <label htmlFor={`${id}-new`} className="sr-only">{t("New task title")}</label>
-        <input id={`${id}-new`} className="field max-w-md !py-2 text-[13.5px]" placeholder={t("Add a task, then Enter")} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-        <button className="btn btn-ghost btn-sm h-auto" disabled={!title.trim() || add.isPending}><Plus size={14} /> {t("Add")}</button>
-      </form>}
+      {n > 0 ? (
+        <div className="navy sticky top-topbar z-30 mb-2 flex flex-wrap items-center gap-2 rounded-xl px-3 py-1.5 [&_.field]:w-auto [&_option]:text-black" role="region" aria-label={t("Change the selected tasks")}>
+          <span className="mr-1 text-body font-medium" aria-live="polite">{n === 1 ? t("1 selected") : t("{n} selected", { n })}</span>
+          <select aria-label={t("Set status")} className="field" value="" onChange={(e) => bulk({ status: e.target.value as TaskStatus }, t("Status updated"))}>
+            <option value="" disabled>{t("Status…")}</option>
+            {TASK_STATUSES.map((s) => <option key={s} value={s}>{COLUMNS.find((c) => c.id === s)!.label}</option>)}
+          </select>
+          <select aria-label={t("Set priority")} className="field" value="" onChange={(e) => bulk({ priority: e.target.value as Priority }, t("Priority updated"))}>
+            <option value="" disabled>{t("Priority…")}</option>
+            {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY[p].label}</option>)}
+          </select>
+          <select aria-label={t("Add assignee")} className="field max-w-40" value="" onChange={(e) => void act.assign(selected, e.target.value, true, t("Assigned {n} tasks", { n }))}>
+            <option value="" disabled>{t("Assign…")}</option>
+            {[...(people?.values() ?? [])].sort((a, b) => a.full_name.localeCompare(b.full_name)).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+          <select aria-label={t("Move to project")} className="field max-w-40" value="" onChange={(e) => void act.move(selected, e.target.value === "none" ? null : e.target.value, t("Moved {n} tasks", { n }))}>
+            <option value="" disabled>{t("Project…")}</option>
+            <option value="none">{t("No project")}</option>
+            {projects.filter((p) => canAddTo(p, me)).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+          </select>
+          <label className="flex items-center gap-1.5 text-body"><span className="text-mute">{t("Due")}</span>
+            <DateInput value="" className="field" onSave={(v) => bulk({ due_date: v || null }, v ? t("Due date updated") : t("Due date cleared"))} /></label>
+          <button className="btn btn-quiet btn-sm ml-auto" onClick={() => setPicked(new Set())}>{t("Clear selection")}</button>
+        </div>
+      ) : me.isStaff && ( // requesters ask for work through tickets, not quick tasks
+        <form onSubmit={submit} className="mb-2 flex gap-2">
+          <input aria-label={t("New task title")} className="field max-w-md" placeholder={t("Add a task, then Enter")} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+          <button className="btn btn-ghost" disabled={!title.trim() || add.isPending}><Plus size={14} /> {t("Add")}</button>
+        </form>
+      )}
 
-      {/* the bar keeps its height so selecting rows never shifts the table */}
-      {bulkEdit && <div className={clsx("mb-2 flex min-h-10 flex-wrap items-center gap-2 rounded-xl px-3 py-1.5 transition-colors", selected.size ? "navy" : "")} aria-live="polite">
-        {selected.size > 0 ? (
-          <>
-            <span className="mr-1 text-[13px] font-medium">{selected.size === 1 ? t("1 selected") : t("{n} selected", { n: selected.size })}</span>
-            <label className="sr-only" htmlFor={`${id}-bs`}>{t("Set status")}</label>
-            <select id={`${id}-bs`} className={bulkSel} value="" onChange={(e) => e.target.value && bulk({ status: e.target.value as TaskStatus }, t("Status updated"))}>
-              <option value="">{t("Status…")}</option>
-              {TASK_STATUSES.map((s) => <option key={s} value={s}>{COLUMNS.find((c) => c.id === s)!.label}</option>)}
-            </select>
-            <label className="sr-only" htmlFor={`${id}-bp`}>{t("Set priority")}</label>
-            <select id={`${id}-bp`} className={bulkSel} value="" onChange={(e) => e.target.value && bulk({ priority: e.target.value as Priority }, t("Priority updated"))}>
-              <option value="">{t("Priority…")}</option>
-              {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY[p].label}</option>)}
-            </select>
-            <label className="sr-only" htmlFor={`${id}-ba`}>{t("Add assignee")}</label>
-            <select id={`${id}-ba`} className={bulkSel} value="" onChange={(e) => e.target.value && assignAll.mutate(e.target.value)}>
-              <option value="">{t("Assign…")}</option>
-              {[...(people?.values() ?? [])].sort((a, b) => a.full_name.localeCompare(b.full_name)).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
-            </select>
-            <label className="sr-only" htmlFor={`${id}-bj`}>{t("Move to project")}</label>
-            <select id={`${id}-bj`} className={clsx(bulkSel, "max-w-48")} value="" onChange={(e) => e.target.value && move.mutate(
-              { ids, project: e.target.value === "none" ? null : e.target.value },
-              { onSuccess: () => toast(t("Moved {n} tasks", { n: ids.length })), onError: (err) => toast(err.message, "bad") })}>
-              <option value="">{t("Project…")}</option>
-              <option value="none">{t("No project")}</option>
-              {projects.filter((p) => canAddTo(p, me)).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-            </select>
-            <label className="flex items-center gap-1.5 text-[13px]">
-              <span className="text-mute">{t("Due")}</span>
-              <input type="date" className={bulkSel} onChange={(e) => bulk({ due_date: e.target.value || null }, e.target.value ? t("Due date updated") : t("Due date cleared"))} />
-            </label>
-            <button className="btn btn-quiet btn-sm ml-auto" onClick={() => setSelected(new Set())}>{t("Clear selection")}</button>
-          </>
-        ) : <span className="text-[12.5px] text-dim">{t("Select tasks to change several at once.")}</span>}
-      </div>}
-
-      <div className="card relative overflow-x-auto">
-        <table className="w-full min-w-[760px] text-[13.5px]">
-          <thead className="border-b border-line text-[12.5px] text-mute">
-            <tr>
-              {bulkEdit && <th scope="col" className="w-10 px-3 py-2.5"><input ref={all} type="checkbox" className="accent-[var(--color-ink)]" aria-label={t("Select all tasks")} checked={allOn} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
-              {head("title", t("Task"))}
-              {head("status", t("Status"), "w-32")}
-              {head("priority", t("Priority"), "w-28")}
-              <th scope="col" className="w-28 px-3 py-2.5 text-left font-medium">{t("Assignees")}</th>
-              {head("due", t("Due"), "w-28")}
-              {showProject && head("project", t("Project"), "w-48")}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const check = progress(r.task_checklist_items);
-              const tags = (r.task_labels ?? []).map((l) => labels.get(l.label_id)).filter((l): l is Label => !!l);
-              return (
-                <tr key={r.id} className={clsx("border-b border-line last:border-0 hover:bg-fg/[.02]", selected.has(r.id) && "bg-fg/[.04]")}>
-                  {bulkEdit && <td className="px-3 py-2"><input type="checkbox" className="accent-[var(--color-ink)]" checked={selected.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} aria-label={t("Select {title}", { title: r.title })} /></td>}
-                  <td className="px-3 py-2">
-                    <button className={clsx("text-left hover:underline", r.status === "done" && "text-mute line-through")} onClick={() => openTask(r.id)}>{r.title}</button>
-                    {(tags.length > 0 || check.total > 0 || blocked.has(r.id)) && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {blocked.has(r.id) && <BlockedTag />}
-                        {tags.map((l) => <LabelChip key={l.id} label={l} />)}
-                        {check.total > 0 && <span className="text-[11.5px] tabular text-mute">{check.total === 1 ? t("{done}/1 item", { done: check.done }) : t("{done}/{n} items", { done: check.done, n: check.total })}</span>}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2"><TaskStatusTag status={r.status} /></td>
-                  <td className="px-3 py-2"><PriorityTag priority={r.priority} /></td>
-                  <td className="px-3 py-2"><Assignees ids={r.task_assignees?.map((a) => a.user_id) ?? []} people={people} /></td>
-                  <td className="px-3 py-2">{r.due_date ? <DueTag due={r.due_date} overdue={isOverdue(r, today)} /> : <span className="text-dim">—</span>}</td>
-                  {showProject && <td className="max-w-48 truncate px-3 py-2 text-mute">{projectName(r.project_id) || "—"}</td>}
-                </tr>
-              );
-            })}
-            {rows.length === 0 && <tr><td colSpan={8} className="px-3 py-12 text-center text-mute">{t("No tasks here yet.")}</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      {phone ? groups.map((g) => (
+        <section key={g.key} aria-label={g.name || t("Tasks")} className="mb-4">
+          {group && <h2 className="mb-1.5 text-body font-semibold">{g.name} <span className="font-normal tabular text-mute">{g.count}</span></h2>}
+          <ul className="space-y-2">
+            {g.tasks.map((r) => (
+              <li key={r.id} className="card flex gap-3 p-3 text-[14px]">
+                {me.isStaff && <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[var(--color-ink)]" checked={picked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} aria-label={t("Select {title}", { title: r.title })} />}
+                <div className="min-w-0 flex-1">
+                  {name(r)}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+                    <TaskStatusTag status={r.status} /><PriorityTag priority={r.priority} /><TaskMarks task={r} /><DueTag due={r.due_date} overdue={isOverdue(r, today)} />{chips(r)}
+                    <span className="ml-auto">{cell.assignees(r)}</span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {moreButton(g)}
+        </section>
+      )) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-body">
+            <thead className="border-b border-line text-small text-mute">
+              <tr>
+                {me.isStaff && <th scope="col" className="w-10 px-3"><input ref={all} type="checkbox" className="align-middle accent-[var(--color-ink)]" aria-label={t("Select all tasks")} checked={allOn} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
+                {th("title", t("Task"))}
+                {cols.map((c) => th(SORT_OF[c], COL_NAME[c]()))}
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.key} className="border-b border-line last:border-0">
+                {group && <tr className="bg-fg/[.03]"><th scope="rowgroup" colSpan={cols.length + 2} className="px-3 py-1.5 text-left font-semibold">{g.name} <span className="font-normal tabular text-mute">{g.count}</span></th></tr>}
+                {g.tasks.map((r) => (
+                  <tr key={r.id} className={clsx("border-b border-line last:border-0 hover:bg-fg/[.02]", picked.has(r.id) && "bg-fg/[.05]")}>
+                    {me.isStaff && <td className="px-3"><input type="checkbox" className="align-middle accent-[var(--color-ink)]" checked={picked.has(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} aria-label={t("Select {title}", { title: r.title })} /></td>}
+                    <td className="min-w-56 px-3 py-1.5">{name(r)}<span className="ml-2 inline-flex flex-wrap items-center gap-x-2 align-middle text-small"><TaskMarks task={r} /></span></td>
+                    {cols.map((c) => <td key={c} className="px-3 py-1.5">{cell[c](r)}</td>)}
+                  </tr>
+                ))}
+                {g.count > g.tasks.length && <tr><td colSpan={cols.length + 2} className="px-3 py-1">{moreButton(g)}</td></tr>}
+              </tbody>
+            ))}
+          </table>
+        </div>
+      )}
+      <span id={id} className="sr-only" role="status">{t("{n} tasks", { n: query.data.total })}</span>
     </div>
-  );
-}
-
-export function BlockedTag() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn" title={t("Waiting on a task that isn't done")}>
-      <Warning size={11} aria-hidden /> {t("Blocked")}
-    </span>
   );
 }

@@ -7,8 +7,8 @@ import clsx from "clsx";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { Components } from "react-markdown";
 import { Link, useSearchParams } from "react-router-dom";
-import { Plus, X } from "../../components/icons";
-import { Avatar, Spinner, useToast } from "../../components/ui";
+import { Menu as Dots, Plus, X } from "../../components/icons";
+import { Avatar, Dialog, Menu, QueryError, Segmented, Spinner, useConfirm, useToast } from "../../components/ui";
 import { COLUMNS, PRIORITY, ago, useLive, usePeople, type Person } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
@@ -17,24 +17,25 @@ import type { Priority, TaskStatus } from "../../lib/types";
 import { useLeaveDays } from "../time/lib";
 import { FeaturePanels } from "../Panels";
 import { TimeTracker } from "../time/TimeTracker";
-import { PRIORITIES, TASK_STATUSES, canAddTo, useDeps, useLabels, useMoveTasks, useOpenTask, usePatchTasks, useProjectsLite, useTasks, type TaskPatch, type WorkTask } from "./data";
-import { ChevronDown, ChevronUp, Copy, LinkIcon, Trash, Warning } from "./icons";
+import { PRIORITIES, TASK_STATUSES, canAddTo, useOpenTask, useProjectsLite, useRefreshTasks, useSprints, useTask, useTaskActions, useTaskEdit, type TaskPatch, type WorkTask } from "./data";
+import { Branch, ChevronDown, ChevronUp, Copy, LinkIcon, Trash, Warning } from "./icons";
 import { LabelPicker } from "./Labels";
-import { addDays, dependents, extractMentions, leaveNote, mentionQuery, progress, rankBetween, todayIso } from "./lib";
-import { Bar, Markdown, Segmented, TaskStatusTag, shortDate, useFocusTrap } from "./ui";
+import { addDays, extractMentions, leaveNote, mentionQuery, progress, rankBetween, todayIso } from "./lib";
+import { RepeatField, SubTasks, TaskPicker, useTaskLinks } from "./TaskParts";
+import { Bar, DateInput, Markdown, TaskStatusTag, shortDate, useFocusTrap } from "./ui";
+import { UndoBar } from "./undo";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function TaskDrawerHost() {
   const [sp, setSp] = useSearchParams();
   const id = sp.get("task");
-  if (!id || !UUID.test(id)) return null;
   const close = () => setSp((p) => { const n = new URLSearchParams(p); n.delete("task"); return n; });
-  return <TaskDrawer key={id} id={id} onClose={close} />;
+  return <>{id && UUID.test(id) && <TaskDrawer key={id} id={id} onClose={close} />}<UndoBar /></>;
 }
 
 interface ChecklistItem { id: string; title: string; done: boolean; rank: number }
-interface Comment { id: string; author_id: string; body: string; mentions: string[] | null; created_at: string; edited_at: string | null }
+interface Comment { id: string; author_id: string; body: string; mentions: string[] | null; created_at: string; edited_at: string | null; imported_by: string | null }
 interface TaskEvent { id: string; seq: number; actor_id: string | null; kind: string; data: Record<string, unknown>; created_at: string }
 
 /** A labelled row: the visible label names the control (htmlFor), or a group (labelId, for aria-labelledby). */
@@ -46,7 +47,7 @@ function Field({ label, htmlFor, labelId, children }: { label: string; htmlFor?:
     </div>
   );
 }
-const inline = "w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-[13.5px] hover:border-line focus:border-rose focus:outline-none focus:ring-2 focus:ring-rose/20 disabled:hover:border-transparent";
+const inline = "w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-[13.5px] hover:border-line focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus disabled:hover:border-transparent";
 
 function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const me = useMe();
@@ -61,8 +62,7 @@ function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
     return () => { cancelAnimationFrame(r); document.body.style.overflow = prev; };
   }, []);
 
-  const { data: tasks, isPending } = useTasks(me.orgId);
-  const task = tasks?.find((x) => x.id === id);
+  const { data: task, isPending, isError, error, refetch } = useTask(me.orgId, id);
 
   return (
     <div className="fixed inset-0 z-[70] flex justify-end">
@@ -72,60 +72,57 @@ function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none", shown ? "translate-x-0" : "translate-x-full")}>
         {isPending ? (
           <div className="space-y-4 p-6" aria-busy="true"><span id={titleId} className="sr-only">{t("Loading")}</span><div className="skeleton h-6 w-1/3" /><div className="skeleton h-9 w-3/4" /><div className="skeleton h-48" /><div className="skeleton h-32" /></div>
+        ) : isError && !task ? (
+          <div className="p-6"><div className="flex justify-end"><button data-autofocus className="btn btn-quiet btn-sm !px-2" onClick={onClose} aria-label={t("Close task")}><X size={16} /></button></div>
+            <h2 id={titleId} className="sr-only">{t("Task")}</h2><QueryError error={error} onRetry={() => refetch()} /></div>
         ) : !task ? (
           <div className="p-6">
             <div className="flex justify-end"><button data-autofocus className="btn btn-quiet btn-sm !px-2" onClick={onClose} aria-label={t("Close task")}><X size={16} /></button></div>
             <h2 id={titleId} className="mt-10 text-center font-medium">{t("This task doesn't exist or you can't see it.")}</h2>
             <p className="mt-1 text-center text-[13.5px] text-mute">{t("It may have been deleted.")}</p>
           </div>
-        ) : <TaskBody task={task} all={tasks ?? []} titleId={titleId} onClose={onClose} />}
+        ) : <TaskBody task={task} titleId={titleId} onClose={onClose} />}
       </div>
     </div>
   );
 }
 
-function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTask[]; titleId: string; onClose: () => void }) {
+type Extra = "start" | "estimate" | "labels" | "repeat" | "sprint" | "points" | "checklist" | "blockers";
+
+function TaskBody({ task, titleId, onClose }: { task: WorkTask; titleId: string; onClose: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const openTask = useOpenTask();
   const { data: people } = usePeople(me.orgId);
   const { data: projects = [] } = useProjectsLite(me.orgId);
-  const { data: deps = [] } = useDeps(me.orgId);
-  useLabels(me.orgId);
-  const patch = usePatchTasks(me.orgId);
-  const moveTo = useMoveTasks(me.orgId);
+  const { data: allSprints = [] } = useSprints(me.orgId, !!task.project_id);
+  const { data: links } = useTaskLinks(me.orgId, task);
+  const edit = useTaskEdit(me.orgId);
+  const act = useTaskActions(me.orgId);
+  const refresh = useRefreshTasks(me.orgId);
+  const [pickParent, setPickParent] = useState(false);
   const canEdit = me.isStaff || task.created_by === me.id;
   const canDelete = me.isLead || task.created_by === me.id;
   const project = projects.find((p) => p.id === task.project_id);
-  const tasksKey = ["tasks", me.orgId];
-  const refresh = () => qc.invalidateQueries({ queryKey: tasksKey });
   const fail = (e: Error) => toast(e.message, "bad");
-  const save = (p: TaskPatch) => patch.mutate({ ids: [task.id], patch: p }, { onError: fail });
+  const save = (p: TaskPatch, text: string) => void edit([task], p, text);
 
   const [title, setTitle] = useState(task.title);
   useEffect(() => setTitle(task.title), [task.title]);
-  const saveTitle = () => { const v = title.trim(); if (v && v !== task.title) save({ title: v }); else setTitle(task.title); };
+  const saveTitle = () => { const v = title.trim(); if (v && v !== task.title) save({ title: v }, t("Title changed")); else setTitle(task.title); };
 
   const [dateError, setDateError] = useState<string | null>(null);
   const saveDate = (field: "start_date" | "due_date", v: string) => {
     const next = { start_date: task.start_date, due_date: task.due_date, [field]: v || null };
     if (next.start_date && next.due_date && next.start_date > next.due_date) { setDateError(t("The start date must be on or before the due date.")); return; }
     setDateError(null);
-    save({ [field]: v || null });
+    save({ [field]: v || null }, field === "due_date" ? (v ? t("Due date updated") : t("Due date cleared")) : t("Start date updated"));
   };
 
   // ─── assignees and labels
   const assigned = task.task_assignees?.map((a) => a.user_id) ?? [];
-  const assign = useMutation({
-    mutationFn: async ({ user, on }: { user: string; on: boolean }) => {
-      const { error } = on
-        ? await supabase.from("task_assignees").insert({ task_id: task.id, user_id: user })
-        : await supabase.from("task_assignees").delete().eq("task_id", task.id).eq("user_id", user);
-      if (error) throw new Error(errorText(error));
-    },
-    onSettled: refresh, onError: fail,
-  });
+  const nameOf = (u: string) => people?.get(u)?.full_name ?? "—";
   const label = useMutation({
     mutationFn: async ({ labelId, on }: { labelId: string; on: boolean }) => {
       const { error } = on
@@ -133,21 +130,12 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
         : await supabase.from("task_labels").delete().eq("task_id", task.id).eq("label_id", labelId);
       if (error) throw new Error(errorText(error));
     },
-    onMutate: ({ labelId, on }) => qc.setQueryData<WorkTask[]>(tasksKey, (old) => old?.map((x) => x.id !== task.id ? x : {
-      ...x, task_labels: on ? [...(x.task_labels ?? []), { label_id: labelId }] : (x.task_labels ?? []).filter((l) => l.label_id !== labelId),
-    })),
-    onSettled: refresh, onError: fail,
+    onSettled: () => { void refresh(); }, onError: fail,
   });
 
   // ─── dependencies
-  const blockers = deps.filter((d) => d.task_id === task.id).map((d) => all.find((x) => x.id === d.blocked_by)).filter((x): x is WorkTask => !!x);
-  const blocking = deps.filter((d) => d.blocked_by === task.id).map((d) => all.find((x) => x.id === d.task_id)).filter((x): x is WorkTask => !!x);
+  const blockers = links?.blockers ?? [], blocking = links?.blocking ?? [];
   const unfinished = blockers.filter((b) => b.status !== "done");
-  const candidates = useMemo(() => {
-    const no = dependents(deps, task.id);
-    for (const b of blockers) no.add(b.id);
-    return all.filter((x) => !no.has(x.id)).sort((a, b) => (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) || a.title.localeCompare(b.title));
-  }, [deps, all, task.id, blockers]);
   const dep = useMutation({
     mutationFn: async ({ other, on }: { other: string; on: boolean }) => {
       const { error } = on
@@ -155,22 +143,18 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
         : await supabase.from("task_dependencies").delete().eq("task_id", task.id).eq("blocked_by", other);
       if (error) throw new Error(errorText(error));
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ["deps", me.orgId] }), onError: fail,
+    onSettled: () => { void refresh(); void qc.invalidateQueries({ queryKey: ["deps", me.orgId] }); }, onError: fail,
   });
 
-  const remove = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.from("tasks").delete().eq("id", task.id).select("id");
-      if (error) throw new Error(errorText(error));
-      if (!data.length) throw new Error(t("You can't delete this task"));
-    },
-    onSuccess: () => { toast(t("Task deleted")); onClose(); refresh(); },
-    onError: fail,
-  });
+  const remove = () => {
+    const n = links?.subs.length ?? 0;
+    act.remove(task, n ? t("“{title}” and its sub-tasks deleted", { title: task.title }) : t("“{title}” deleted", { title: task.title }));
+    onClose();
+  };
 
   const copyLink = () => navigator.clipboard.writeText(window.location.href).then(() => toast(t("Link copied")), () => toast(t("Couldn't copy the link"), "bad"));
   const peopleList = useMemo(() => [...(people?.values() ?? [])].sort((a, b) => a.full_name.localeCompare(b.full_name)), [people]);
-  const ids = { status: useId(), priority: useId(), start: useId(), due: useId(), estimate: useId(), assignee: useId(), blocker: useId(), project: useId(), labels: useId() };
+  const ids = { status: useId(), priority: useId(), start: useId(), due: useId(), estimate: useId(), assignee: useId(), project: useId(), labels: useId(), repeat: useId(), sprint: useId(), points: useId() };
   // approved leave from today to the due date (staff-readable; requesters simply get no warning)
   const today = todayIso();
   const { data: leave } = useLeaveDays(me.orgId, today, task.due_date && task.due_date > today ? task.due_date : addDays(today, 30));
@@ -178,18 +162,35 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
     const n = task.status === "done" ? null : leaveNote(leave, user, today, task.due_date);
     return !n ? null : n.kind === "due" ? t("On leave on the due date") : t("On leave until {date}", { date: shortDate(n.day, true) });
   };
+  // the rest stays out of the way until it holds something or is asked for
+  const [asked, setAsked] = useState<Extra[]>([]);
+  const sprints = allSprints.filter((s) => s.project_id === task.project_id && (s.state !== "closed" || s.id === task.sprint_id));
+  const { data: series = false } = useRepeats(me.orgId, task.id);
+  const used: Record<Extra, boolean> = {
+    start: !!task.start_date, estimate: task.estimate_hours != null, labels: !!task.task_labels?.length, repeat: series, sprint: !!task.sprint_id, points: task.estimate_points != null,
+    checklist: !!task.task_checklist_items?.length, blockers: blockers.length > 0,
+  };
+  const has = (x: Extra) => used[x] || asked.includes(x);
+  const extras: [Extra, string][] = [["start", t("Start date")], ["labels", t("Labels")], ["checklist", t("Checklist")], ["blockers", t("Blocked by")], ["repeat", t("Repeat")], ["estimate", t("Estimate")],
+    ...(sprints.length ? [["sprint", t("Sprint")], ["points", t("Points")]] as [Extra, string][] : [])];
   const projectChoices = projects.filter((p) => p.id === task.project_id || canAddTo(p, me));
 
   return (
     <>
       <header className="flex items-center gap-2 border-b border-line px-5 py-3">
         <p className="min-w-0 flex-1 truncate text-[13px] text-mute">
+          {links?.parent && <><button className="hover:text-fg hover:underline" onClick={() => openTask(links.parent!.id)}>{links.parent.title}</button> › </>}
           {project ? <Link to={`/app/projects/${project.id}`} className="hover:text-fg hover:underline">{project.title}</Link> : t("No project")}
           <span className="text-dim"> · {t("created {when}", { when: ago(task.created_at) })}</span>
         </p>
         <button className="btn btn-quiet btn-sm !px-2" onClick={copyLink} aria-label={t("Copy link to this task")} title={t("Copy link to this task")}><Copy size={15} /></button>
-        {canDelete && <button className="btn btn-quiet btn-sm !px-2" aria-label={t("Delete task")} title={t("Delete task")}
-          onClick={() => confirm(t("Delete “{title}”? This can't be undone.", { title: task.title })) && remove.mutate()}><Trash size={15} /></button>}
+        {(canEdit || canDelete) && <Menu label={t("More actions")} align="end" className="btn btn-quiet btn-icon btn-sm" button={<Dots size={15} />}
+          items={[
+            ...(canEdit && task.parent_id ? [{ id: "promote", label: t("Make it a task of its own"), icon: <Branch size={14} /> }] : []),
+            ...(canEdit ? [{ id: "demote", label: t("Make it a sub-task of…"), icon: <Branch size={14} /> }] : []),
+            ...(canDelete ? [{ id: "delete", label: t("Delete task"), icon: <Trash size={14} />, danger: true }] : []),
+          ]}
+          onSelect={(x) => { if (x === "delete") remove(); else if (x === "demote") setPickParent(true); else void act.setParent(task, null, t("Now a task of its own")); }} />}
         <button data-autofocus className="btn btn-quiet btn-sm !px-2" onClick={onClose} aria-label={t("Close task")} title={t("Close (Esc)")}><X size={16} /></button>
       </header>
 
@@ -198,7 +199,7 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
         <textarea aria-label={t("Task title")} rows={1} disabled={!canEdit} value={title} maxLength={200}
           onChange={(e) => setTitle(e.target.value.replace(/\n/g, ""))} onBlur={saveTitle}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
-          className="field-sizing-content -mx-2 w-[calc(100%+1rem)] min-w-0 max-w-[calc(100%+1rem)] resize-none rounded-lg border border-transparent bg-transparent px-2 py-1 text-[22px] font-medium leading-snug tracking-[-0.02em] hover:border-line focus:border-rose focus:outline-none disabled:hover:border-transparent" />
+          className="field-sizing-content -mx-2 w-[calc(100%+1rem)] min-w-0 max-w-[calc(100%+1rem)] resize-none rounded-lg border border-transparent bg-transparent px-2 py-1 text-[22px] font-medium leading-snug tracking-[-0.02em] hover:border-line focus:border-focus focus:outline-none disabled:hover:border-transparent" />
 
         {unfinished.length > 0 && (
           <p role="status" className="mt-3 flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/10 px-3 py-2 text-[13px]">
@@ -210,18 +211,18 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
 
         <section className="mt-4 border-y border-line py-2" aria-label={t("Details")}>
           <Field label={t("Status")} htmlFor={ids.status}>
-            <select id={ids.status} className={inline} disabled={!canEdit} value={task.status} onChange={(e) => save({ status: e.target.value as TaskStatus })}>
+            <select id={ids.status} className={inline} disabled={!canEdit} value={task.status} onChange={(e) => save({ status: e.target.value as TaskStatus }, t("Moved to {x}", { x: COLUMNS.find((c) => c.id === e.target.value)!.label }))}>
               {TASK_STATUSES.map((s) => <option key={s} value={s}>{COLUMNS.find((c) => c.id === s)!.label}</option>)}
             </select>
           </Field>
           <Field label={t("Priority")} htmlFor={ids.priority}>
-            <select id={ids.priority} className={inline} disabled={!canEdit} value={task.priority} onChange={(e) => save({ priority: e.target.value as Priority })}>
+            <select id={ids.priority} className={inline} disabled={!canEdit} value={task.priority} onChange={(e) => save({ priority: e.target.value as Priority }, t("Priority updated"))}>
               {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY[p].label}</option>)}
             </select>
           </Field>
           <Field label={t("Project")} htmlFor={ids.project}>
             <select id={ids.project} className={inline} disabled={!canEdit} value={task.project_id ?? ""}
-              onChange={(e) => moveTo.mutate({ ids: [task.id], project: e.target.value || null }, { onError: fail })}>
+              onChange={(e) => void act.move([task], e.target.value || null, t("Project changed"))}>
               <option value="">{t("No project")}</option>
               {projectChoices.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
@@ -235,13 +236,13 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
                   <span key={u} className="inline-flex items-center gap-1.5 rounded-full bg-fg/[.06] py-0.5 pl-0.5 pr-2 text-[12.5px]" title={away ?? undefined}>
                     <Avatar name={p?.full_name} color={p?.avatar_color} size={20} />{p?.full_name ?? "—"}
                     {away && <><Warning size={12} className="text-warn" aria-hidden /><span className="sr-only">({away})</span></>}
-                    {canEdit && <button className="text-mute hover:text-fg" onClick={() => assign.mutate({ user: u, on: false })} aria-label={t("Unassign {name}", { name: p?.full_name ?? "" })}>×</button>}
+                    {canEdit && <button className="text-mute hover:text-fg" onClick={() => void act.assign([task], u, false, t("{name} taken off the task", { name: nameOf(u) }))} aria-label={t("Unassign {name}", { name: p?.full_name ?? "" })}>×</button>}
                   </span>
                 );
               })}
               {canEdit && (
                 <select id={ids.assignee} aria-labelledby={`${ids.assignee}-l`} className="rounded-full border border-dashed border-line-strong bg-transparent px-2 py-0.5 text-[12px] text-mute" value=""
-                  onChange={(e) => e.target.value && assign.mutate({ user: e.target.value, on: true })}>
+                  onChange={(e) => e.target.value && void act.assign([task], e.target.value, true, t("Assigned to {names}", { names: nameOf(e.target.value) }))}>
                   <option value="">{assigned.length ? t("+ Add") : t("Assign someone")}</option>
                   {peopleList.filter((p) => !assigned.includes(p.id)).map((p) => {
                     const away = leaveText(p.id);
@@ -253,38 +254,50 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
               {!canEdit && !assigned.length && <span className="text-mute">—</span>}
             </div>
           </Field>
-          <Field label={t("Start date")} htmlFor={ids.start}>
-            <input id={ids.start} type="date" className={inline} disabled={!canEdit} value={task.start_date ?? ""} max={task.due_date ?? undefined} onChange={(e) => saveDate("start_date", e.target.value)} />
-          </Field>
+          {has("start") && <Field label={t("Start date")} htmlFor={ids.start}>
+            <DateInput id={ids.start} className={inline} disabled={!canEdit} value={task.start_date ?? ""} max={task.due_date ?? undefined} onSave={(v) => saveDate("start_date", v)} />
+          </Field>}
           <Field label={t("Due date")} htmlFor={ids.due}>
-            <input id={ids.due} type="date" className={clsx(inline, task.due_date && task.due_date < todayIso() && task.status !== "done" && "text-rose-ink")} disabled={!canEdit}
-              value={task.due_date ?? ""} min={task.start_date ?? undefined} onChange={(e) => saveDate("due_date", e.target.value)} aria-describedby={dateError ? `${ids.due}-e` : undefined} />
+            <DateInput id={ids.due} className={clsx(inline, task.due_date && task.due_date < todayIso() && task.status !== "done" && "text-rose-ink")} disabled={!canEdit}
+              value={task.due_date ?? ""} min={task.start_date ?? undefined} onSave={(v) => saveDate("due_date", v)} aria-describedby={dateError ? `${ids.due}-e` : undefined} />
             {dateError && <p id={`${ids.due}-e`} role="alert" className="px-2 text-[12px] text-bad">{dateError}</p>}
           </Field>
-          <Field label={t("Estimate (h)")} htmlFor={ids.estimate}>
+          {has("repeat") && <Field label={t("Repeat")} htmlFor={ids.repeat}><RepeatField task={task} canEdit={canEdit} id={ids.repeat} /></Field>}
+          {has("sprint") && <Field label={t("Sprint")} htmlFor={ids.sprint}>
+            <select id={ids.sprint} className={inline} disabled={!canEdit} value={task.sprint_id ?? ""} onChange={(e) => save({ sprint_id: e.target.value || null }, t("Sprint updated"))}>
+              <option value="">{t("Not in a sprint")}</option>
+              {sprints.map((s) => <option key={s.id} value={s.id} disabled={s.state === "closed"}>{s.name}</option>)}
+            </select>
+          </Field>}
+          {has("points") && <Field label={t("Points")} htmlFor={ids.points}>
+            <input id={ids.points} key={task.estimate_points ?? "none"} type="number" min={0} max={999} step={1} inputMode="numeric" className={inline} disabled={!canEdit} defaultValue={task.estimate_points ?? ""} placeholder="—"
+              onBlur={(e) => { const v = e.target.value === "" ? null : Math.min(999, Math.max(0, Math.round(Number(e.target.value)))); if (v !== task.estimate_points) save({ estimate_points: v }, t("Points updated")); }} />
+          </Field>}
+          {has("estimate") && <Field label={t("Estimate (h)")} htmlFor={ids.estimate}>
             <input id={ids.estimate} key={task.estimate_hours ?? "none"} type="number" min={0} step={0.5} inputMode="decimal" className={inline} disabled={!canEdit}
               defaultValue={task.estimate_hours ?? ""} placeholder="—"
-              onBlur={(e) => { const v = e.target.value === "" ? null : Math.max(0, Number(e.target.value)); if (v !== task.estimate_hours && (v === null || Number.isFinite(v))) save({ estimate_hours: v }); }} />
-          </Field>
-          <Field label={t("Labels")} labelId={ids.labels}>
+              onBlur={(e) => { const v = e.target.value === "" ? null : Math.max(0, Number(e.target.value)); if (v !== task.estimate_hours && (v === null || Number.isFinite(v))) save({ estimate_hours: v }, t("Estimate updated")); }} />
+          </Field>}
+          {has("labels") && <Field label={t("Labels")} labelId={ids.labels}>
             <div className="px-2" role="group" aria-labelledby={ids.labels}>
               <LabelPicker orgId={me.orgId} selected={task.task_labels?.map((l) => l.label_id) ?? []} canManage={me.isStaff} disabled={!canEdit}
                 onToggle={(labelId, on) => label.mutate({ labelId, on })} />
-              {!canEdit && !task.task_labels?.length && <span className="text-mute">—</span>}
             </div>
-          </Field>
+          </Field>}
         </section>
+        {canEdit && extras.some(([x]) => !has(x)) && (
+          <div className="mt-2 flex flex-wrap items-center gap-1" role="group" aria-label={t("Add to this task")}>
+            {extras.filter(([x]) => !has(x)).map(([x, name]) => <button key={x} type="button" className="btn btn-quiet btn-sm" onClick={() => setAsked((a) => [...a, x])}><Plus size={12} />{name}</button>)}
+          </div>
+        )}
 
-        <div className="mt-4"><TimeTracker entity="task" id={task.id} orgId={me.orgId} /></div>
-        <FeaturePanels where="rail" entity="task" id={task.id} orgId={me.orgId} className="mt-4" />
+        <Description task={task} canEdit={canEdit} onSave={(description) => save({ description }, t("Description updated"))} />
+        {links && !(links.parent?.parent_id) && <SubTasks task={task} subs={links.subs} canEdit={canEdit} people={people} />}
+        {has("checklist") && <Checklist taskId={task.id} canEdit={canEdit} canConvert={!links?.parent?.parent_id} onChange={() => void refresh()} />}
 
-        <Description task={task} canEdit={canEdit} onSave={(description) => save({ description })} />
-        <FeaturePanels where="main" entity="task" id={task.id} orgId={me.orgId} className="mt-4" />
-        <Checklist taskId={task.id} canEdit={canEdit} onChange={refresh} />
-
-        <section className="mt-7" aria-labelledby={`${titleId}-deps`}>
+        {(has("blockers") || blocking.length > 0) && <section className="mt-7" aria-labelledby={`${titleId}-deps`}>
           <h3 id={`${titleId}-deps`} className="mb-2 flex items-center gap-2 text-[14px] font-medium"><LinkIcon size={14} /> {t("Blocked by")}</h3>
-          {blockers.length === 0 && <p className="text-[13px] text-mute">{t("Nothing blocks this task.")}</p>}
+          {blockers.length === 0 && <p className="mb-2 text-[13px] text-mute">{t("Nothing blocks this task.")}</p>}
           <ul className="space-y-1">
             {blockers.map((b) => (
               <li key={b.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-fg/[.03]">
@@ -295,28 +308,38 @@ function TaskBody({ task, all, titleId, onClose }: { task: WorkTask; all: WorkTa
               </li>
             ))}
           </ul>
-          {canEdit && (
-            <div className="mt-2">
-              <select id={ids.blocker} aria-labelledby={`${titleId}-deps`} aria-describedby={`${ids.blocker}-d`} className="field !py-1.5 text-[13px]" value="" onChange={(e) => e.target.value && dep.mutate({ other: e.target.value, on: true })}>
-                <option value="">{t("+ Add a task that must finish first…")}</option>
-                {candidates.map((c) => <option key={c.id} value={c.id}>{c.status === "done" ? `✓ ${c.title}` : c.title}</option>)}
-              </select>
-              <span id={`${ids.blocker}-d`} className="sr-only">{t("Add a blocking task")}</span>
-            </div>
-          )}
+          {canEdit && has("blockers") && <div className="mt-1"><TaskPicker label={t("Find a task that must finish first")} exclude={[task.id, ...blockers.map((b) => b.id)]} onPick={(x) => dep.mutate({ other: x.id, on: true })} /></div>}
           {blocking.length > 0 && (
             <p className="mt-3 text-[12.5px] text-mute">
               {t("This task blocks:")}{" "}
               {blocking.map((b, i) => <span key={b.id}>{i > 0 && ", "}<button className="text-fg hover:underline" onClick={() => openTask(b.id)}>{b.title}</button></span>)}
             </p>
           )}
-        </section>
+        </section>}
 
+        <div className="mt-7"><TimeTracker entity="task" id={task.id} orgId={me.orgId} /></div>
+        <FeaturePanels where="rail" entity="task" id={task.id} orgId={me.orgId} className="mt-7" />
+        <FeaturePanels where="main" entity="task" id={task.id} orgId={me.orgId} className="mt-4" />
         <Activity task={task} people={people} peopleList={peopleList} />
       </div>
+      <Dialog open={pickParent} onClose={() => setPickParent(false)} title={t("Make it a sub-task of…")}>
+        <p className="mb-2 text-mute">{t("It moves to that task's project, with its own sub-tasks.")}</p>
+        <TaskPicker autoFocus label={t("Find the main task")} exclude={[task.id, task.parent_id ?? "", ...(links?.subs.map((s) => s.id) ?? [])]}
+          onPick={(x) => { setPickParent(false); void act.setParent(task, x.id, t("Now a sub-task of “{title}”", { title: x.title })); }} />
+      </Dialog>
     </>
   );
 }
+
+/** Does this task repeat, or did it hand over to a next one? */
+const useRepeats = (orgId: string, id: string) => useQuery({
+  queryKey: ["tasks", orgId, "repeats", id],
+  queryFn: async () => {
+    const { count, error } = await supabase.from("task_repeats").select("task_id", { count: "exact", head: true }).or(`task_id.eq.${id},prev_task_id.eq.${id}`);
+    if (error) throw error;
+    return !!count;
+  },
+});
 
 function Description({ task, canEdit, onSave }: { task: WorkTask; canEdit: boolean; onSave: (v: string) => void }) {
   const [editing, setEditing] = useState(false);
@@ -355,7 +378,7 @@ function Description({ task, canEdit, onSave }: { task: WorkTask; canEdit: boole
   );
 }
 
-function Checklist({ taskId, canEdit, onChange }: { taskId: string; canEdit: boolean; onChange: () => void }) {
+function Checklist({ taskId, canEdit, canConvert, onChange }: { taskId: string; canEdit: boolean; canConvert: boolean; onChange: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const me = useMe();
@@ -372,10 +395,11 @@ function Checklist({ taskId, canEdit, onChange }: { taskId: string; canEdit: boo
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const run = useMutation({
-    mutationFn: async (op: { kind: "add"; title: string } | { kind: "update"; id: string; values: Partial<ChecklistItem> } | { kind: "delete"; id: string }) => {
+    mutationFn: async (op: { kind: "add"; title: string } | { kind: "update"; id: string; values: Partial<ChecklistItem> } | { kind: "delete" | "convert"; id: string }) => {
       const q = supabase.from("task_checklist_items");
       const { error } = op.kind === "add" ? await q.insert({ org_id: me.orgId, task_id: taskId, title: op.title, rank: rankBetween(items.at(-1)?.rank) })
         : op.kind === "update" ? await q.update(op.values).eq("id", op.id)
+        : op.kind === "convert" ? await supabase.rpc("checklist_to_task", { p_item: op.id })
         : await q.delete().eq("id", op.id);
       if (error) throw new Error(errorText(error));
     },
@@ -419,6 +443,7 @@ function Checklist({ taskId, canEdit, onChange }: { taskId: string; canEdit: boo
                 <span className="flex opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
                   <button className="rounded p-1 text-mute hover:text-fg disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("Move up: {title}", { title: it.title })}><ChevronUp size={13} /></button>
                   <button className="rounded p-1 text-mute hover:text-fg disabled:opacity-30" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={t("Move down: {title}", { title: it.title })}><ChevronDown size={13} /></button>
+                  {canConvert && <button className="rounded p-1 text-mute hover:text-fg" onClick={() => run.mutate({ kind: "convert", id: it.id })} title={t("Turn into a sub-task")} aria-label={t("Turn into a sub-task: {title}", { title: it.title })}><Branch size={13} /></button>}
                   <button className="rounded p-1 text-mute hover:text-rose-ink" onClick={() => run.mutate({ kind: "delete", id: it.id })} aria-label={t("Delete item: {title}", { title: it.title })}><Trash size={13} /></button>
                 </span>
               )}
@@ -448,7 +473,7 @@ function Activity({ task, people, peopleList }: { task: WorkTask; people?: Map<s
   const comments = useQuery({
     queryKey: commentsKey,
     queryFn: async () => {
-      const { data, error } = await supabase.from("task_comments").select("id, author_id, body, mentions, created_at, edited_at").eq("task_id", task.id).order("created_at");
+      const { data, error } = await supabase.from("task_comments").select("id, author_id, body, mentions, created_at, edited_at, imported_by").eq("task_id", task.id).order("created_at");
       if (error) throw error;
       return data as Comment[];
     },
@@ -489,7 +514,7 @@ function fmt(field: string, v: unknown): string {
 }
 const FIELD_NAMES: Record<string, () => string> = {
   title: () => t("title"), status: () => t("status"), priority: () => t("priority"), start_date: () => t("start date"),
-  due_date: () => t("due date"), estimate_hours: () => t("estimate"), project_id: () => t("project"),
+  due_date: () => t("due date"), estimate_hours: () => t("estimate"), estimate_points: () => t("points##field"), sprint: () => t("sprint"), parent: () => t("main task"), project_id: () => t("project"),
 };
 let projectTitle: (id: unknown) => string = (id) => String(id); // set by Activity from the loaded projects
 
@@ -548,6 +573,7 @@ function Comments({ taskId, data, pending, people, peopleList }: { taskId: strin
   const [dismissed, setDismissed] = useState<number | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
+  const [confirm, dialog] = useConfirm();
   const mq = mentionQuery(body, caret);
   const matches = mq && dismissed !== mq.start
     ? peopleList.filter((p) => p.full_name.toLowerCase().split(" ").some((w) => w.startsWith(mq.query.toLowerCase())) || p.full_name.toLowerCase().startsWith(mq.query.toLowerCase())).slice(0, 6)
@@ -587,6 +613,7 @@ function Comments({ taskId, data, pending, people, peopleList }: { taskId: strin
 
   return (
     <div>
+      {dialog}
       {pending ? <div className="skeleton h-16" /> : !data?.length ? <p className="mb-4 text-[13px] text-mute">{t("No comments yet. Mention a teammate with @ to bring them in.")}</p> : (
         <ol className="mb-5 space-y-4">
           {data.map((c) => {
@@ -597,10 +624,10 @@ function Comments({ taskId, data, pending, people, peopleList }: { taskId: strin
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 text-[12.5px]">
                     <span className="font-medium">{a?.full_name ?? "—"}</span>
-                    <span className="text-dim">{ago(c.created_at)}{c.edited_at && ` · ${t("edited")}`}</span>
+                    <span className="text-dim">{ago(c.created_at)}{c.edited_at && ` · ${t("edited")}`}{c.imported_by && ` · ${t("Imported by {name}", { name: people?.get(c.imported_by)?.full_name ?? t("former member") })}`}</span>
                     {(c.author_id === me.id || me.isLead) && (
                       <button className="ml-auto rounded p-1 text-mute opacity-100 hover:text-rose-ink sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
-                        onClick={() => confirm(t("Delete this comment?")) && del.mutate(c.id)} aria-label={t("Delete comment")}><Trash size={13} /></button>
+                        onClick={async () => { if (await confirm({ title: t("Delete this comment?"), body: t("Its text is lost for everybody."), action: t("Delete comment"), danger: true })) del.mutate(c.id); }} aria-label={t("Delete comment")}><Trash size={13} /></button>
                     )}
                   </p>
                   <Markdown className="mt-0.5" components={MENTION_COMPONENTS}>{linkMentions(c.body, c.mentions ?? [], people)}</Markdown>

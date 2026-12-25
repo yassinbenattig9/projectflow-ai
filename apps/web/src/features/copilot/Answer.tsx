@@ -12,7 +12,7 @@ const closeOnPhone = () => { if (matchMedia("(max-width: 639px)").matches) copil
 
 // App links navigate in place (the panel stays open); anything else renders as text, so data can't plant a link.
 const components: Components = {
-  a: ({ href, children }) => href?.startsWith("/app/")
+  a: ({ href, children }) => href && /^\/app([/?#]|$)/.test(href)
     ? <Link to={href} onClick={closeOnPhone} className="font-medium text-fg underline decoration-line-strong underline-offset-[3px] hover:decoration-fg">{children}</Link>
     : <span>{children}</span>,
   p: ({ node: _, ...p }) => <p className="my-2.5 first:mt-0 last:mb-0" {...p} />,

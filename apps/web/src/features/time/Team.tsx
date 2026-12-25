@@ -4,7 +4,7 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Check, Plus } from "../../components/icons";
 import { Avatar, ErrorNote, Spinner, useToast } from "../../components/ui";
-import { useLive, usePeople } from "../../lib/data";
+import { allRows, useLive, usePeople } from "../../lib/data";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
@@ -28,23 +28,18 @@ export function TeamWeek({ week, setWeek }: { week: string; setWeek: (w: string)
   const data = useQuery({
     queryKey: ["time", "team", me.orgId, week],
     queryFn: async () => {
-      const [e, w] = await Promise.all([
-        supabase.from("time_entries").select(ENTRY_COLS).eq("org_id", me.orgId).gte("work_date", week).lte("work_date", days[6]!).order("work_date").order("started_at"),
-        supabase.from("timesheet_weeks").select("*").eq("org_id", me.orgId).eq("week_start", week),
+      const [entries, weeks] = await Promise.all([
+        allRows<Entry>((a, b) => supabase.from("time_entries").select(ENTRY_COLS).eq("org_id", me.orgId).gte("work_date", week).lte("work_date", days[6]!)
+          .order("work_date").order("started_at").order("id").range(a, b)),
+        allRows<Week>((a, b) => supabase.from("timesheet_weeks").select("*").eq("org_id", me.orgId).eq("week_start", week).order("id").range(a, b)),
       ]);
-      if (e.error) throw e.error;
-      if (w.error) throw w.error;
-      return { entries: e.data as Entry[], weeks: w.data as Week[] };
+      return { entries, weeks };
     },
   });
   const waiting = useQuery({
     queryKey: ["time", "waiting", me.orgId],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("timesheet_weeks").select("id, user_id, week_start").eq("org_id", me.orgId).eq("status", "submitted")
-        .neq("user_id", me.id).order("week_start");
-      if (error) throw error;
-      return data as Pick<Week, "id" | "user_id" | "week_start">[];
-    },
+    queryFn: () => allRows<Pick<Week, "id" | "user_id" | "week_start">>((a, b) => supabase.from("timesheet_weeks").select("id, user_id, week_start")
+      .eq("org_id", me.orgId).eq("status", "submitted").neq("user_id", me.id).order("week_start").order("id").range(a, b)),
   });
   const [open, setOpen] = useState<string | null>(null);
   const [returning, setReturning] = useState<string | null>(null);

@@ -1,14 +1,20 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { PlanNotice } from "../billing/PlanNotice";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Avatar, Empty, ErrorNote } from "../../components/ui";
+import { Link } from "react-router-dom";
+import { Avatar, Button, Empty, ErrorNote, useToast } from "../../components/ui";
 import { usePeople } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
 import { KINDS, actionText, details, entityOf, subject, type Entry } from "./auditText";
+import { downloadCsv } from "../reports/lib";
+import { securityText } from "../security/auditText";
 import { must } from "./kit";
 
 const PAGE = 25;
+const CSV_MAX = 50_000;
+type Row = Entry & { ip: string | null; device: string | null };
 const PERIODS = [{ days: 7, label: () => t("Last 7 days") }, { days: 30, label: () => t("Last 30 days") }, { days: 90, label: () => t("Last 90 days") }, { days: 0, label: () => t("All time") }];
 
 export default function Audit() {
@@ -22,15 +28,36 @@ export default function Audit() {
   const { data, isPending, isFetching, error } = useQuery({
     queryKey: ["admin", "audit", me.orgId, filters, page],
     placeholderData: keepPreviousData,
-    queryFn: async () => {
-      let q = supabase.from("audit_log").select("id, actor_id, action, entity, entity_id, before, after, created_at", { count: "exact" })
-        .eq("org_id", me.orgId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
-      if (entity) q = q.in("entity", KINDS.find((k) => k.key === entity)?.tables ?? [entity]);
-      if (actor === "system") q = q.is("actor_id", null); else if (actor) q = q.eq("actor_id", actor);
-      if (days) q = q.gte("created_at", new Date(Date.now() - days * 86400_000).toISOString());
-      const { data, count, error } = await q;
-      if (error) throw error;
-      return { rows: data as Entry[], count: count ?? 0 };
+    queryFn: () => load(page * PAGE, PAGE),
+  });
+  async function load(from: number, n: number, until?: string) {
+    let q = supabase.from("audit_log").select("id, actor_id, action, entity, entity_id, before, after, created_at, ip, device", { count: "exact" })
+      .eq("org_id", me.orgId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + n - 1);
+    if (entity) q = q.in("entity", KINDS.find((k) => k.key === entity)?.tables ?? [entity]);
+    if (actor === "system") q = q.is("actor_id", null); else if (actor) q = q.eq("actor_id", actor);
+    if (days) q = q.gte("created_at", new Date(Date.now() - days * 86400_000).toISOString());
+    if (until) q = q.lte("created_at", until);
+    const { data, count, error } = await q;
+    if (error) throw error;
+    return { rows: (data as Row[]).map((e) => (e.device === "?" ? { ...e, device: null } : e)), count: count ?? 0 };
+  }
+  const toast = useToast();
+  const save = useMutation({
+    mutationFn: async () => {
+      const until = new Date().toISOString(); // entries written meanwhile must not shift the pages
+      const all: Row[] = [];
+      for (;;) {
+        const { rows, count } = await load(all.length, 1000, until);
+        if (count > CSV_MAX) throw new Error(t("This is more than {n} entries. Choose a shorter period, then export again.", { n: CSV_MAX.toLocaleString(locale()) }));
+        all.push(...rows);
+        if (!rows.length || all.length >= count) break;
+      }
+      await must(supabase.rpc("log_export", { p_org: me.orgId, p_what: "Audit log" }));
+      downloadCsv(`audit-log-${until.slice(0, 10)}`, [
+        [t("Date"), t("Person"), t("Event"), t("Details"), t("IP address"), t("Device")],
+        ...all.map((e) => [e.created_at, personOf(e), sentence(e), details(e, nameOf).map((x) => `${x.label}: ${[x.from, x.to].filter((v) => v != null).join(" → ")}`).join("; "), e.ip, e.device]),
+      ]);
+      toast(t("Audit log exported"));
     },
   });
   const { data: catalog } = useQuery({
@@ -48,13 +75,17 @@ export default function Audit() {
 
   const nameOf = (id: unknown) => (typeof id === "string" && (people?.get(id)?.full_name ?? catalog?.get(id))) || null;
 
+  const personOf = (e: Row) => (e.actor_id ? people?.get(e.actor_id)?.full_name ?? t("Former member") : t("System"));
+  const sentence = (e: Row) => securityText(e, nameOf) ?? `${personOf(e)} ${actionText(e.action)} ${entityOf(e.entity).noun()} ${subject(e, nameOf)}`.trim();
+
   const total = data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const actors = [...(people?.values() ?? [])].sort((a, b) => a.full_name.localeCompare(b.full_name));
 
   return (
     <div className="space-y-4">
-      <p className="max-w-2xl text-[14px] text-mute">{t("Every change to members, invitations, skills, the catalog, SLAs, teams and settings, with who made it and when. Only admins see this.")}</p>
+      <PlanNotice feature="audit_log" />
+      <p className="max-w-2xl text-[14px] text-mute">{t("Every change to members, invitations, skills, the catalog, SLAs, teams and settings, with who made it and when. Only admins see this.")} {t("Sign-ins and account changes are here too.")} <Link to="/app/settings/access" className="text-fg underline underline-offset-2">{t("Choose how long to keep it")}</Link></p>
       <div className="flex flex-wrap gap-2">
         <label className="w-full sm:w-auto"><span className="sr-only">{t("What changed")}</span>
           <select className="field !h-9 !w-full !rounded-full !py-0 text-[14px] sm:!w-48" value={entity} onChange={(e) => change(() => setEntity(e.target.value))}>
@@ -74,9 +105,10 @@ export default function Audit() {
             {PERIODS.map((p) => <option key={p.days} value={p.days}>{p.label()}</option>)}
           </select>
         </label>
+        <Button variant="ghost" size="sm" className="sm:ml-auto" loading={save.isPending} disabled={!total} onClick={() => save.mutate()}>{t("Export CSV")}</Button>
       </div>
 
-      <ErrorNote error={error} />
+      <ErrorNote error={error ?? save.error} />
       {isPending ? <div className="space-y-2">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-14" />)}</div>
         : !data?.rows.length ? (
           <Empty title={entity || actor || days ? t("Nothing matches these filters") : t("No changes recorded yet")}>
@@ -87,18 +119,20 @@ export default function Audit() {
             <ol className="divide-y divide-line">
               {data.rows.map((e) => {
                 const who = e.actor_id ? people?.get(e.actor_id) : null;
-                const d = details(e, nameOf);
+                const event = securityText(e, nameOf);
+                const d = event ? [] : details(e, nameOf);
                 return (
                   <li key={e.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] md:px-5">
                     {who ? <Avatar name={who.full_name} color={who.avatar_color} size={28} />
                       : <span className="grid size-7 place-items-center rounded-full bg-fg/[.08] text-[11px] font-semibold text-mute" aria-hidden>{e.actor_id ? "?" : "⚙"}</span>}
                     <div className="min-w-0 text-[14px]">
-                      <p>
+                      {event ? <p>{event}</p> : <p>
                         <span className="font-medium">{who?.full_name ?? (e.actor_id ? t("Former member") : t("System"))}</span>{" "}
                         <span className="text-mute">{actionText(e.action)}</span>{" "}
                         <span className="text-mute">{entityOf(e.entity).noun()}</span>{" "}
                         <span className="font-medium">{subject(e, nameOf)}</span>
-                      </p>
+                      </p>}
+                      {(e.device || e.ip) && <p className="text-[12.5px] text-mute">{[e.device, e.ip].filter(Boolean).join(" · ")}</p>}
                       {d.length > 0 && (
                         <ul className="mt-1 space-y-0.5 text-[12.5px] text-mute">
                           {d.slice(0, 6).map((x) => (

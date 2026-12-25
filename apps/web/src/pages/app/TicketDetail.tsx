@@ -1,354 +1,355 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Lock, Sparkle, Star } from "../../components/icons";
-import { AiBadge, Avatar, ErrorNote, Page, PriorityTag, SlaBar, Spinner, Split, StatusPill, useNow, useToast } from "../../components/ui";
-import { PRIORITY, STATUS, ago, duration, ticketRef, useCatalog, useLive, usePeople, type Person } from "../../lib/data";
+import { Avatar, Button, Dialog, IconButton, Menu, Page, Skeleton, SlaText, Spinner, Split, useNow, useToast } from "../../components/ui";
+import { FeaturePanels } from "../../features/Panels";
+import { must } from "../../features/admin/kit";
+import { APPROVAL_EVENTS, GateBadge, blocks, gateText, useApprovalGate } from "../../features/approvals/gate";
+import { contactName, type ContactName } from "../../features/contacts/name";
+import { fieldEventText } from "../../features/fields";
+import { downloadUrl, type Attachment } from "../../features/files/data";
+import { Chevron, Paperclip } from "../../features/files/icons";
+import { Composer, type ComposerHandle } from "../../features/tickets/Composer";
+import { MergeDialog } from "../../features/tickets/Merge";
+import { Links, ProblemBar, Routing, Watchers } from "../../features/tickets/Side";
+import { OwnerMenu, PriorityMenu, StatusMenu, openMenu, statusText } from "../../features/tickets/Status";
+import { useTicketChanges } from "../../features/tickets/changes";
+import { usePresence, useRefreshTickets, useStatuses, type Row } from "../../features/tickets/data";
+import { readTrail } from "../../features/tickets/lib";
+import { TimeTracker } from "../../features/time/TimeTracker";
+import { LABEL_COLORS, useLabels } from "../../features/work/data";
+import { PRIORITY, ago, duration, ticketRef, useCatalog, useLive, usePeople } from "../../lib/data";
 import { locale, t as tr } from "../../lib/prefs"; // `t` is the ticket in this file
 import { useMe } from "../../lib/session";
-import { FeaturePanels } from "../../features/Panels";
-import { APPROVAL_EVENTS, GateBadge, blocks, gateText, useApprovalGate } from "../../features/approvals/gate";
-import { TimeTracker } from "../../features/time/TimeTracker";
-import { fieldEventText } from "../../features/fields";
+import { useShortcuts } from "../../lib/shortcuts";
 import { api, errorText, supabase } from "../../lib/supabase";
-import type { Priority, Ticket, TicketStatus } from "../../lib/types";
+import type { Priority, TicketStatus } from "../../lib/types";
 
-interface Comment { id: string; author_id: string; body: string; is_internal: boolean; created_at: string; automation?: string | null }
-interface Event { id: number; actor_id: string | null; automation?: string | null; type: string; from_value: string | null; to_value: string | null; created_at: string }
+type TicketRow = Omit<Row, "contacts"> & { contacts: (ContactName & { lang?: string | null }) | null };
+interface Comment { id: string; ticket_id: string; author_id: string | null; contact_id: string | null; body: string; is_internal: boolean; created_at: string; automation?: string | null; imported_by?: string | null; mentions?: string[] }
+interface Event { id: number; ticket_id: string; actor_id: string | null; contact_id: string | null; automation?: string | null; type: string; from_value: string | null; to_value: string | null; created_at: string }
+type Merged = Pick<Row, "id" | "number" | "title" | "description" | "created_at" | "requester_id" | "contact_id" | "contacts">;
 
-// Mirrors public.ticket_transition_allowed — the database stays the source of truth.
-function actionsFor(t: Ticket, me: { id: string; isStaff: boolean; isLead: boolean }) {
-  const a: { to: TicketStatus; label: string; tone: "solid" | "ghost" | "rose" }[] = [];
-  const mine = t.assignee_id === me.id;
-  if (me.isStaff && (mine || me.isLead)) {
-    if (t.status === "assigned") a.push({ to: "in_progress", label: tr("Start working"), tone: "rose" });
-    if (t.status === "in_progress") a.push({ to: "resolved", label: tr("Mark resolved"), tone: "rose" }, { to: "pending_user", label: tr("Ask requester"), tone: "ghost" });
-    if (t.status === "pending_user") a.push({ to: "in_progress", label: tr("Resume"), tone: "ghost" });
-  }
-  if (t.requester_id === me.id || me.isLead) {
-    if (t.status === "resolved") a.push({ to: "closed", label: tr("Confirm it's fixed"), tone: "solid" }, { to: "in_progress", label: tr("Still broken"), tone: "ghost" });
-    if (t.status === "pending_user" && t.requester_id === me.id) a.push({ to: "in_progress", label: tr("I've answered"), tone: "solid" });
-    if (["new", "queued", "assigned"].includes(t.status)) a.push({ to: "cancelled", label: tr("Cancel request"), tone: "ghost" });
-  }
-  return a;
-}
-
-const EVENT_TEXT: Record<string, (e: Event, name: (id: string | null) => string) => string> = {
+const EVENT_TEXT: Record<string, (e: Event, name: (id: string | null) => string, mine: boolean) => string> = {
   field: (e) => fieldEventText(e.to_value),
   created: () => tr("opened the request"),
-  status: (e) => tr("moved it to {x}", { x: STATUS[e.to_value as TicketStatus]?.label ?? e.to_value ?? "" }),
+  status: (e, _n, mine) => tr("moved it to {x}", { x: statusText(e.to_value as TicketStatus, null, undefined, mine).label }),
   assigned: (e, n) => tr("assigned it to {x}", { x: n(e.to_value) }),
   priority: (e) => tr("changed priority to {x}", { x: PRIORITY[e.to_value as Priority]?.label ?? e.to_value ?? "" }),
-  comment: () => tr("replied"),
-  note: () => tr("added an internal note"),
+  merged: (e) => tr("merged it into {ref}", { ref: ticketRef(Number(e.to_value)) }),
   ...APPROVAL_EVENTS,
 };
 
 // Routing runs inside the requester's own insert/update, so its events carry the requester as actor.
 // A requester can't assign or queue by hand, so those events are the router's.
-const routedBySystem = (e: Event, tk: { requester_id: string }) =>
-  e.actor_id === tk.requester_id && (e.type === "assigned" || (e.type === "status" && (e.to_value === "assigned" || e.to_value === "queued")));
+const routedBySystem = (e: Event, tk: { requester_id: string | null }) =>
+  !e.contact_id && e.actor_id === tk.requester_id && (e.type === "assigned" || (e.type === "status" && (e.to_value === "assigned" || e.to_value === "queued")));
 
-interface Candidate { user_id: string; score: number; skill_level: number | null; load_pts: number; capacity: number; eligible: boolean }
-
-/** "4:12" left, "38m late", or how long it took: the resolution deadline in plain words. */
-function Clock({ t, now }: { t: Ticket; now: number }) {
-  if (t.resolved_at) return <><p className="eyebrow mb-1">{tr("Resolved in")}</p><p className="text-[40px] font-medium leading-none tracking-[-0.04em] tabular">{duration((Date.parse(t.resolved_at) - Date.parse(t.created_at)) / 60000)}</p></>;
-  if (!t.resolution_due || ["closed", "cancelled"].includes(t.status)) return null;
-  const left = Math.round((Date.parse(t.resolution_due) - now) / 60000);
-  // a weekday alone is ambiguous more than 6 days away
-  const due = new Date(t.resolution_due).toLocaleString(locale(), { weekday: "short", ...(Math.abs(left) > 6 * 1440 && { day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" });
-  if (left < 0) return <><p className="eyebrow mb-1">{tr("Deadline missed")}</p><p className="text-[40px] font-medium leading-none tracking-[-0.04em] text-rose tabular">{tr("{x} late", { x: duration(-left) })}</p><p className="mt-2 text-[14px] text-mute">{tr("Was due {due}. Managers have been alerted.", { due })}</p></>;
-  const h = Math.floor(left / 60), m = left % 60;
-  return (
-    <>
-      <p className="eyebrow mb-1">{tr("Time left")}</p>
-      <p className="text-[44px] font-medium leading-none tracking-[-0.04em] tabular" aria-label={tr("{h} hours {m} minutes left", { h, m })}>
-        {h >= 48 ? duration(left) : <>{h}<span className="text-rose">:</span>{String(m).padStart(2, "0")}</>}
-      </p>
-      <p className="mt-2 text-[14px] text-mute">{tr("Due {due}. Managers are alerted if it's still open then.", { due })}</p>
-    </>
-  );
-}
-
-function why(c: Candidate, p?: Person) {
-  if (p && p.availability !== "available") return tr(p.availability.replace("_", " "));
-  if (c.skill_level == null) return tr("no skill for this");
-  if (c.load_pts >= c.capacity) return tr("at capacity");
-  return tr("not eligible");
-}
-
-/** How routing scores each engineer for this ticket right now (same function the database routes with). */
-function Routing({ ticketId, ownerId, people }: { ticketId: string; ownerId: string | null; people?: Map<string, Person> }) {
-  const { data = [], isPending, error } = useQuery({
-    queryKey: ["routing", ticketId, ownerId],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("routing_candidates", { p_ticket: ticketId });
-      if (error) throw error;
-      return (data as Candidate[]).map((c) => ({ ...c, score: Number(c.score) }));
-    },
-  });
-  const owner = data.find((c) => c.user_id === ownerId);
-  const first = (id: string) => people?.get(id)?.full_name.split(" ")[0] ?? "—";
-  return (
-    <section className="mt-8" aria-label={tr("Routing decision")}>
-      <p className="eyebrow mb-1">{ownerId ? tr("Why {name} has it", { name: first(ownerId) }) : tr("Who could take it")}</p>
-      <p className="mb-2 text-[13px] text-mute">{tr("Scored now on skill, load, past speed and recent work.")}</p>
-      {isPending && <div className="skeleton h-28" />}
-      {error && <p className="text-[13px] text-mute">{tr("Scores unavailable right now.")}</p>}
-      <ul>
-        {data.slice(0, 4).map((c) => {
-          const win = c.user_id === ownerId;
-          return (
-            <li key={c.user_id} className={`grid grid-cols-[5.5em_minmax(0,1fr)_2.8em] items-center gap-2.5 border-b border-line py-2.5 text-[14px] ${c.eligible || win ? "" : "text-mute"}`}>
-              <span className="truncate">{first(c.user_id)}</span>
-              {c.eligible || win
-                ? <span className="h-1 rounded-full bg-fg/15"><span className={`block h-full rounded-full ${win ? "bg-rose" : "bg-[#e9ece6]"}`} style={{ width: `${Math.min(100, c.score * 100)}%` }} /></span>
-                : <span className="truncate text-[12.5px]">{why(c, people?.get(c.user_id))}</span>}
-              <span className="text-right tabular">{c.eligible || win ? c.score.toFixed(2) : "—"}</span>
-            </li>
-          );
-        })}
-      </ul>
-      {owner && (
-        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[14px]">
-          <dt className="text-mute">{tr("Skill")}</dt><dd>{owner.skill_level != null ? tr("Level {n} of 5", { n: owner.skill_level }) : "—"}</dd>
-          <dt className="text-mute">{tr("Load")}</dt><dd>{tr("{n}% of capacity", { n: Math.round((owner.load_pts / owner.capacity) * 100) })}</dd>
-        </dl>
-      )}
-    </section>
-  );
+/** Rows for many ids, in slices: a long conversation would not fit in one address. */
+async function inChunks<T>(ids: string[], get: (part: string[]) => PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const parts = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, i * 100 + 100));
+  return (await Promise.all(parts.map(async (p) => await must(get(p)) as T[]))).flat();
 }
 
 export default function TicketDetail() {
   const { id = "" } = useParams();
+  return <Ticket key={id} id={id} />; // each ticket starts fresh: draft, files and dialogs never carry over to the next one
+}
+
+function Ticket({ id }: { id: string }) {
   const me = useMe();
+  const nav = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const refresh = useRefreshTickets();
   const { data: people } = usePeople(me.orgId);
   const { data: catalog } = useCatalog(me.orgId);
-  const now = useNow();
-  const name = (uid: string | null) => (uid ? people?.get(uid)?.full_name ?? tr("Someone") : "ProjectFlow");
+  const { data: statuses } = useStatuses(me.orgId);
+  const { data: labels = [] } = useLabels(me.orgId);
+  useNow();
+  const changes = useTicketChanges();
+  const gate = useApprovalGate(id);
+  const composer = useRef<ComposerHandle>(null);
+  const [typing, setTyping] = useState(false);
+  const others = usePresence(id, me, me.isStaff, typing);
+  const trail = useMemo(() => readTrail(id), [id]);
+  const [wide, setWide] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [split, setSplit] = useState<Comment | null>(null);
+  const [splitTitle, setSplitTitle] = useState("");
 
   const tKey = ["ticket", id], cKey = ["comments", id], eKey = ["events", id];
   useLive("tickets", [tKey], `id=eq.${id}`);
   useLive("ticket_comments", [cKey, eKey], `ticket_id=eq.${id}`);
   useLive("ticket_events", [eKey], `ticket_id=eq.${id}`);
-  const gate = useApprovalGate(id);
 
-  const { data: t, isPending, error } = useQuery({
+  const { data: t, isPending, error, refetch } = useQuery({
     queryKey: tKey,
     queryFn: async () => {
-      const { data, error } = await supabase.from("tickets").select("*").eq("id", id).maybeSingle();
+      const { data, error } = await supabase.from("tickets").select("*, contacts!tickets_contact_id_fkey(full_name, email, lang), ticket_labels(label_id)").eq("id", id).maybeSingle();
       if (error) throw error;
-      return data as Ticket | null;
+      return data as unknown as TicketRow | null;
     },
   });
-  const { data: comments = [] } = useQuery({
+  // the tickets merged here speak in the same conversation; row security still hides what the reader may not see
+  const talk = useQuery({
     queryKey: cKey,
-    queryFn: async () => (await supabase.from("ticket_comments").select("*").eq("ticket_id", id).order("created_at")).data as Comment[],
+    queryFn: async () => {
+      const family = (await must(supabase.rpc("ticket_family", { p_ticket: id }))) as unknown as string[];
+      const dropped = family.filter((x) => x !== id);
+      const [comments, merged] = await Promise.all([
+        must(supabase.from("ticket_comments").select("*").in("ticket_id", family).order("created_at")) as Promise<Comment[]>,
+        inChunks<Merged>(dropped, (p) => supabase.from("tickets").select("id, number, title, description, created_at, requester_id, contact_id, contacts!tickets_contact_id_fkey(full_name, email)").in("id", p)),
+      ]);
+      const [a, b] = await Promise.all([
+        inChunks<Attachment>(comments.map((c) => c.id), (p) => supabase.from("attachments").select("*").eq("entity_type", "comment").in("entity_id", p)),
+        inChunks<Attachment>(dropped, (p) => supabase.from("attachments").select("*").eq("entity_type", "ticket").in("entity_id", p)),
+      ]);
+      return { comments, merged, files: [...a, ...b] };
+    },
   });
+  // what I just sent lands under the composer: bring it into view
+  const end = useRef<HTMLDivElement>(null), seen = useRef<string>(undefined);
+  const newest = talk.data?.comments.at(-1);
+  useEffect(() => {
+    if (seen.current && newest && newest.id !== seen.current && newest.author_id === me.id) end.current?.scrollIntoView({ block: "end" });
+    if (talk.data) seen.current = newest?.id ?? "none";
+  }, [newest?.id, !!talk.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: events = [] } = useQuery({
     queryKey: eKey,
-    queryFn: async () => (await supabase.from("ticket_events").select("*").eq("ticket_id", id).order("created_at")).data as Event[],
+    queryFn: async () => (await must(supabase.from("ticket_events").select("*").eq("ticket_id", id).order("created_at"))) as Event[],
+  });
+  const { data: parent } = useQuery({
+    queryKey: ["ticket", id, "parent", t?.merged_into], enabled: !!t?.merged_into,
+    queryFn: async () => (await must(supabase.from("tickets").select("id, number, title").eq("id", t!.merged_into!).maybeSingle())) as { id: string; number: number; title: string } | null,
   });
 
-  const [body, setBody] = useState("");
-  const [internal, setInternal] = useState(false);
-  const [draftSource, setDraftSource] = useState<string | null>(null);
-
-  const transition = useMutation({
-    mutationFn: async (to: TicketStatus) => {
-      const { error } = await supabase.from("tickets").update({ status: to }).eq("id", id);
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: (_d, to) => { qc.invalidateQueries({ queryKey: tKey }); toast(tr("Moved to {x}", { x: STATUS[to].label })); },
-    onError: (e) => toast(e.message, "bad"),
-  });
-  const patch = useMutation({
-    mutationFn: async (values: Partial<Ticket>) => {
+  /** The requester's own moves: confirm, reopen, cancel, rate. Staff go through changes.change, which can be undone. */
+  const own = useMutation({
+    mutationFn: async (values: { status?: TicketStatus; rating?: number; rating_comment?: string | null }) => {
       const { error } = await supabase.from("tickets").update(values).eq("id", id);
       if (error) throw new Error(errorText(error));
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: tKey }); toast(tr("Saved")); },
-    onError: (e) => toast(e.message, "bad"),
-  });
-  const send = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.from("ticket_comments").insert({ ticket_id: id, author_id: me.id, body: body.trim(), is_internal: internal });
-      if (error) throw new Error(errorText(error));
-    },
-    onSuccess: () => { setBody(""); setDraftSource(null); qc.invalidateQueries({ queryKey: cKey }); },
+    onSuccess: refresh, onError: (e) => toast(e.message, "bad"),
   });
   const summarize = useMutation({
     mutationFn: () => api<{ summary: string }>(`/ai/tickets/${id}/summary`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: tKey }),
-    onError: (e) => toast(e.message, "bad"),
+    onSuccess: () => { setWide(true); qc.invalidateQueries({ queryKey: tKey }); }, onError: (e) => toast(e.message, "bad"),
   });
-  const draft = useMutation({
-    mutationFn: () => api<{ reply: string; source: string }>(`/ai/tickets/${id}/reply`),
-    onSuccess: (r) => { setBody(r.reply); setInternal(false); setDraftSource(r.source); },
-    onError: (e) => toast(e.message, "bad"),
+  const doSplit = useMutation({
+    mutationFn: async () => (await must(supabase.rpc("ticket_split", { p_comment: split!.id, p_title: splitTitle.trim() }))) as string,
+    onSuccess: (to) => { setSplit(null); refresh(); toast(tr("New ticket created and linked to this one.")); nav(`/app/tickets/${to}`); }, onError: (e) => toast(e.message, "bad"),
   });
+  const unmerge = useMutation({
+    mutationFn: async () => { const { error } = await supabase.rpc("ticket_unmerge", { p_ticket: id }); if (error) throw new Error(errorText(error)); },
+    onSuccess: () => { refresh(); toast(tr("This ticket is on its own again.")); }, onError: (e) => toast(e.message, "bad"),
+  });
+  const download = async (a: Attachment) => { try { window.location.assign(await downloadUrl(a)); } catch (e) { toast(errorText(e), "bad"); } };
 
-  if (isPending) return <Page><div className="space-y-3"><div className="skeleton h-10 w-2/3" /><div className="skeleton h-64" /></div></Page>;
-  if (error || !t) return <Page><div className="card p-10 text-center"><p className="font-medium">{tr("This ticket doesn't exist or you can't see it.")}</p><Link to="/app/tickets" className="btn btn-ghost mt-5">{tr("Back to tickets")}</Link></div></Page>;
+  const step = (to?: string) => { if (to) nav(`/app/tickets/${to}`); };
+  useShortcuts([
+    { keys: "r", label: tr("Reply"), run: () => composer.current?.focus(false) },
+    ...(me.isStaff ? [
+      { keys: "n", label: tr("Internal note"), run: () => composer.current?.focus(true) }, { keys: "s", label: tr("Change status"), run: () => openMenu("status") },
+      { keys: "a", label: tr("Change owner"), run: () => openMenu("owner") }, { keys: "p", label: tr("Change priority"), run: () => openMenu("priority") },
+    ] : []),
+    ...(trail ? [{ keys: "j", label: tr("Next ticket"), run: () => step(trail.next) }, { keys: "k", label: tr("Previous ticket"), run: () => step(trail.prev) }] : []),
+  ]);
 
-  const app = catalog?.apps.find((a) => a.id === t.application_id);
-  const type = catalog?.types.find((x) => x.id === t.intervention_type_id);
-  const assignee = t.assignee_id ? people?.get(t.assignee_id) : null;
-  const requester = people?.get(t.requester_id);
-  const actions = actionsFor(t, me);
-  const agents = [...(people?.values() ?? [])].filter((p) => p.role !== "requester"); // any staff can own a ticket; routing only picks agents
-  const canComment = !["closed", "cancelled"].includes(t.status);
+  if (isPending) return <Page><Skeleton rows={4} className="h-16" /></Page>;
+  if (error || !t) return <Page><div className="card p-10 text-center"><p className="font-medium">{error ? tr("We couldn't load this.") : tr("This ticket doesn't exist or you can't see it.")}</p>
+    <div className="mt-5 flex justify-center gap-2">{error && <Button onClick={() => refetch()}>{tr("Try again")}</Button>}<Link to="/app/tickets" className="btn btn-ghost">{tr("Back to tickets")}</Link></div></div></Page>;
+
+  const mine = t.requester_id === me.id;
+  const name = (uid: string | null) => (uid ? people?.get(uid)?.full_name ?? tr("Someone") : "ProjectFlow");
+  const app = catalog?.apps.find((a) => a.id === t.application_id), type = catalog?.types.find((x) => x.id === t.intervention_type_id);
+  const contact = t.contacts && contactName(t.contacts);
+  const asker = contact ?? (t.requester_id ? name(t.requester_id) : undefined);
+  const { comments = [], merged = [], files = [] } = talk.data ?? {};
+  /** Who wrote or did something: a member, or the contact of the ticket it was written on. */
+  const by = (x: { contact_id: string | null; ticket_id: string }, uid: string | null) => {
+    if (!x.contact_id) return name(uid);
+    const c = x.ticket_id === id ? t.contacts : merged.find((m) => m.id === x.ticket_id)?.contacts;
+    return c ? contactName(c) : tr("Someone");
+  };
+  const outside = <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-small font-medium text-warn">{tr("Customer")}</span>;
+  const blocked = (s: TicketStatus) => (blocks(gate, s) ? gateText(gate) : undefined);
+  const one = (p: Parameters<typeof changes.change>[1]) => {
+    if (me.isStaff) void changes.change([id], p); else if (p.status) own.mutate({ status: p.status });
+  };
+  const open = !["resolved", "closed", "cancelled"].includes(t.status);
+  const canWrite = t.merged_into ? mine : !["closed", "cancelled"].includes(t.status);
+  const tags = t.ticket_labels.flatMap((x) => labels.find((l) => l.id === x.label_id) ?? []);
+  const replying = others.filter((o) => o.typing);
+
+  const fileList = (of: string) => {
+    const list = files.filter((f) => f.entity_id === of);
+    return list.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">{list.map((f) => (
+      <li key={f.id}><button type="button" onClick={() => void download(f)} className="inline-flex min-h-7 max-w-64 items-center gap-1.5 rounded-md border border-line px-2 text-small hover:bg-fg/[.04]"><Paperclip size={12} /><span className="truncate">{f.filename}</span></button></li>
+    ))}</ul>;
+  };
+  const withMentions = (c: Comment) => {
+    const names = (c.mentions ?? []).flatMap((m) => people?.get(m)?.full_name ?? []);
+    if (!names.length) return c.body;
+    const re = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))`);
+    return c.body.split(re).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : part));
+  };
 
   const feed = [
     ...comments.map((c) => ({ kind: "comment" as const, at: c.created_at, c })),
+    ...merged.map((m) => ({ kind: "merged" as const, at: m.created_at, m })),
     ...events.filter((e) => e.type !== "comment" && e.type !== "note").map((e) => ({ kind: "event" as const, at: e.created_at, e })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
-
-  const submit = (e: FormEvent) => { e.preventDefault(); if (body.trim()) send.mutate(); };
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   const rail = (
-    <>
-      <Clock t={t} now={now} />
-      <p className="mt-3 text-[13px] text-mute">{t.first_response_at ? tr("First reply {x}", { x: ago(t.first_response_at) }) : tr("First reply due {x}", { x: ago(t.first_response_due) })}</p>
-      {me.isStaff && <Routing ticketId={t.id} ownerId={t.assignee_id} people={people} />}
-      {me.isStaff && <div className="mt-8"><TimeTracker entity="ticket" id={t.id} orgId={t.org_id} /></div>}
-      <FeaturePanels where="rail" entity="ticket" id={t.id} orgId={t.org_id} className="mt-8" />
-      <div className="mt-8 divide-y divide-line border-t border-line text-[14px]">
-        <div className="py-4">
-          <p className="eyebrow mb-2">{tr("Owner")}</p>
-          {me.isLead && !["resolved", "closed", "cancelled"].includes(t.status) ? (<>
-            <select aria-label={tr("Reassign")} className="field !py-2 text-[14px]" value={t.assignee_id ?? ""} onChange={(e) => e.target.value && patch.mutate({ assignee_id: e.target.value })}>
-              <option value="" disabled>{tr("Unassigned")}</option>
-              {agents.map((a) => <option key={a.id} value={a.id}>{a.full_name}</option>)}
-            </select>
-            {t.status === "queued" && <p className="mt-2 text-[12.5px] text-mute">{tr("Automatic routing only picks agents with a matching skill.")} <Link to="/app/settings/skills" className="underline underline-offset-2 hover:text-fg">{tr("Set up skills")}</Link></p>}</>
-          ) : assignee ? (
-            <span className="flex items-center gap-2.5"><Avatar name={assignee.full_name} color={assignee.avatar_color} size={28} /><span>{assignee.full_name}<span className="block text-[12.5px] text-mute">{assignee.title}</span></span></span>
-          ) : me.isStaff && t.status === "queued" ? (
-            <button className="btn btn-solid btn-sm w-full" onClick={() => patch.mutate({ assignee_id: me.id })}>{tr("Take it")}</button>
-          ) : <span className="text-mute">{tr("Waiting for the next free engineer")}</span>}
-        </div>
-        <div className="py-4">
-          <div className="mb-2 flex items-center justify-between"><p className="eyebrow">{tr("Estimate")}</p>{t.ai_confidence != null && <AiBadge confidence={t.ai_confidence} />}</div>
-          <p className="text-[24px] font-medium tracking-[-0.03em] tabular">{duration(t.estimated_minutes)}</p>
-          {me.isStaff && t.ai_reasoning && <p className="mt-1.5 text-[13px] leading-relaxed text-mute">{t.ai_reasoning}</p>}
-        </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 py-4">
-          <dt className="text-mute">{tr("Application")}</dt><dd>{app?.name ?? "—"}</dd>
-          <dt className="text-mute">{tr("Type")}</dt><dd>{type?.name ?? tr("Other")}</dd>
-          <dt className="text-mute">{tr("Priority")}</dt>
-          <dd>{(me.isLead || t.assignee_id === me.id) && !["resolved", "closed", "cancelled"].includes(t.status) ? (
-            <select aria-label={tr("Priority")} className="rounded bg-transparent text-fg" value={t.priority} onChange={(e) => patch.mutate({ priority: e.target.value as Priority })}>
-              {(Object.keys(PRIORITY) as Priority[]).filter((p) => me.isLead || PRIORITY[p].weight >= PRIORITY[t.priority].weight).map((p) => <option key={p} value={p}>{PRIORITY[p].label}</option>)}
-            </select>) : PRIORITY[t.priority].label}</dd>
-          <dt className="text-mute">{tr("Reference")}</dt><dd>{ticketRef(t.number)}</dd>
-          <dt className="text-mute">{tr("SLA used")}</dt><dd><SlaBar ticket={t} /></dd>
-        </dl>
-      </div>
-    </>
+    <div className="text-body">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+        <dt className="text-mute">{tr("First reply")}</dt><dd>{t.first_response_at ? ago(t.first_response_at) : <SlaText ticket={{ ...t, resolution_due: t.first_response_due, resolved_at: t.first_response_at }} />}</dd>
+        <dt className="text-mute">{tr("Due")}</dt><dd>{t.resolution_due ? new Date(t.resolution_due).toLocaleString(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</dd>
+        <dt className="text-mute">{tr("Application")}</dt><dd>{app?.name ?? "—"}</dd>
+        <dt className="text-mute">{tr("Type")}</dt><dd>{type?.name ?? tr("Other")}</dd>
+        <dt className="text-mute">{tr("Estimate")}</dt><dd title={me.isStaff ? t.ai_reasoning ?? undefined : undefined}>{duration(t.estimated_minutes)}</dd>
+      </dl>
+      {me.isStaff && !t.merged_into && <Routing ticketId={t.id} ownerId={t.assignee_id} />}
+      {me.isLead && t.status === "queued" && <p className="mt-2 text-small text-mute">{tr("Automatic routing only picks agents with a matching skill.")} <Link to="/app/settings/skills" className="underline underline-offset-2">{tr("Set up skills")}</Link></p>}
+      <Watchers ticket={t} />
+      <Links ticket={t} statuses={statuses} />
+      {me.isStaff && <div className="mt-7"><TimeTracker entity="ticket" id={t.id} orgId={t.org_id} /></div>}
+      {!gate && <FeaturePanels where="main" entity="ticket" id={t.id} orgId={t.org_id} className="mt-7" />}
+      <FeaturePanels where="rail" entity="ticket" id={t.id} orgId={t.org_id} className="mt-7" />
+    </div>
   );
 
   return (
-    <Split railLabel={tr("Deadline and routing")} rail={rail}>
-        <nav className="mb-4 text-[13px] text-mute" aria-label={tr("Breadcrumb")}><Link to="/app/tickets" className="hover:text-fg hover:underline">{tr("Tickets")}</Link> / {ticketRef(t.number)}{app ? ` · ${app.name}` : ""}</nav>
-        <div className="animate-rise">
-          <div className="mb-3 flex flex-wrap items-center gap-2"><StatusPill status={t.status} /><PriorityTag priority={t.priority} /><GateBadge gate={gate} />{t.reopen_count > 0 && <span className="text-[12px] font-medium text-rose-ink">{tr("Reopened ×{n}", { n: t.reopen_count })}</span>}</div>
-          <h1 className="text-[clamp(26px,3vw,32px)] font-medium leading-[1.1] tracking-[-0.035em]">{t.title}</h1>
-          <p className="mt-2 text-[14px] text-mute">{tr("Opened by {name}", { name: requester?.full_name ?? "—" })} · {ago(t.created_at)}</p>
+    <Split railLabel={tr("Ticket details")} rail={rail}>
+      <div className="mx-auto max-w-[860px]">
+        <div className="flex min-h-8 items-center gap-2 text-small text-mute">
+          <Link to={trail?.back ?? "/app/tickets"} className="hover:text-fg hover:underline">{tr("Tickets")}</Link><span aria-hidden>/</span><span className="whitespace-nowrap tabular">{ticketRef(t.number)}</span>
+          {trail && (
+            <span className="ml-auto flex items-center gap-0.5"><span className="mr-1 whitespace-nowrap tabular">{tr("{n} of {total}", { n: trail.at + 1, total: trail.total })}</span>
+              <IconButton label={tr("Previous ticket")} keys="k" size="sm" disabled={!trail.prev} onClick={() => step(trail.prev)}><Chevron dir="left" size={15} /></IconButton>
+              <IconButton label={tr("Next ticket")} keys="j" size="sm" disabled={!trail.next} onClick={() => step(trail.next)}><Chevron size={15} /></IconButton></span>
+          )}
+          {me.isStaff && !t.merged_into && open && <span className={trail ? "" : "ml-auto"}><Button variant="quiet" size="sm" onClick={() => setMerging(true)}>{tr("Merge")}</Button></span>}
+        </div>
+        <h1 className="mt-1 text-title break-words">{t.title}</h1>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body" role="group" aria-label={tr("Properties")}>
+          <StatusMenu ticket={t} me={me} statuses={statuses} onChange={one} blocked={blocked} /><PriorityMenu ticket={t} me={me} onChange={one} />
+          <OwnerMenu ticket={t} me={me} people={people} onChange={one} /><SlaText ticket={t} /><GateBadge gate={gate} />
+          {t.reopen_count > 0 && <span className="text-small font-medium text-bad">{tr("Reopened ×{n}", { n: t.reopen_count })}</span>}
+          {tags.map((l) => <span key={l.id} className="inline-flex items-center gap-1.5 text-small text-mute"><span className="size-1.5 rounded-full" style={{ background: LABEL_COLORS[l.color] }} />{l.name}</span>)}
+          {me.isStaff && labels.length > 0 && <span data-menu="label"><Menu label={tr("Label")} button={<span className="text-small">+ {tr("Label")}</span>} className="btn btn-quiet btn-sm"
+            items={labels.map((l) => ({ id: l.id, label: l.name, hint: tags.some((x) => x.id === l.id) ? tr("Remove") : undefined, icon: <span className="size-2 rounded-full" style={{ background: LABEL_COLORS[l.color] }} /> }))}
+            onSelect={(l) => one(tags.some((x) => x.id === l) ? { remove_label: l } : { add_label: l })} /></span>}
         </div>
 
-        {actions.length > 0 && (
-          <div className="mt-6 flex flex-wrap gap-2">
-            {actions.map((a) => (
-              <button key={a.to + a.label} className={`btn btn-${a.tone}`} disabled={transition.isPending || blocks(gate, a.to)}
-                title={blocks(gate, a.to) ? gateText(gate) : undefined} onClick={() => transition.mutate(a.to)}>
-                {transition.isPending && transition.variables === a.to ? <Spinner /> : a.label}
-              </button>
-            ))}
-          </div>
+        {parent && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-fg/[.05] px-3 py-2 text-body">
+            <span className="min-w-0 flex-1">{tr("Merged into")} <Link className="font-medium underline underline-offset-2" to={`/app/tickets/${parent.id}`}>{ticketRef(parent.number)} {parent.title}</Link></span>
+            {me.isStaff && <Button variant="ghost" size="sm" loading={unmerge.isPending} onClick={() => unmerge.mutate()}>{tr("Separate again")}</Button>}
+          </p>
         )}
-
-        {me.isStaff && (
-          <section className="card mt-6 p-5" aria-label={tr("AI summary")}>
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="flex items-center gap-2 text-[14px] font-medium"><Sparkle size={14} /> {tr("Summary")}</p>
-              <button className="btn btn-quiet btn-sm" onClick={() => summarize.mutate()} disabled={summarize.isPending}>{summarize.isPending ? <Spinner size={12} /> : t.ai_summary ? tr("Refresh") : tr("Summarize")}</button>
-            </div>
-            <p className="whitespace-pre-line text-[15px] leading-relaxed text-fg/80">{t.ai_summary ?? tr("One click to get the context, what's been done and the next step.")}</p>
+        <ProblemBar ticket={t} />
+        {me.isStaff && (t.ai_summary || comments.length > 1) && (
+          <section className="mt-3 flex items-start gap-2 text-body" aria-label={tr("AI summary")}>
+            <Sparkle size={14} className="mt-1 shrink-0 text-mute" />
+            {t.ai_summary ? <>
+              <p className={clsx("min-w-0 flex-1 text-mute", wide ? "whitespace-pre-line" : "truncate")}>{t.ai_summary}</p>
+              <button type="button" className="shrink-0 text-small font-medium underline underline-offset-2" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? tr("Less") : tr("More##expand")}</button>
+              {wide && <button type="button" className="shrink-0 text-small underline underline-offset-2" onClick={() => summarize.mutate()}>{summarize.isPending ? <Spinner size={12} /> : tr("Refresh")}</button>}
+            </> : <button type="button" className="font-medium underline underline-offset-2" onClick={() => summarize.mutate()}>{summarize.isPending ? <Spinner size={12} /> : tr("Summarize the conversation")}</button>}
           </section>
         )}
+        {gate && <FeaturePanels where="main" entity="ticket" id={t.id} orgId={t.org_id} className="card mt-3 p-4" />}
 
-        <section className="mt-6" aria-label={tr("Conversation")}>
-          <article className="card p-5">
-            <div className="mb-3 flex items-center gap-2.5"><Avatar name={requester?.full_name} color={requester?.avatar_color} size={26} /><span className="text-[14px] font-medium">{requester?.full_name}</span><span className="text-[12.5px] text-mute">{ago(t.created_at)}</span></div>
-            <p className="whitespace-pre-line text-[15px] leading-relaxed">{t.description || tr("No description.")}</p>
-            <FeaturePanels where="main" entity="ticket" id={t.id} orgId={t.org_id} className="mt-4 border-t border-line pt-4" />
+        <section className="mt-4" aria-label={tr("Conversation")}>
+          <article className="card p-4">
+            <div className="mb-2 flex flex-wrap items-center gap-2"><Avatar name={asker} color={people?.get(t.requester_id ?? "")?.avatar_color} size={24} /><span className="text-body font-medium">{asker}</span>
+              {contact && <>{outside}{me.isStaff ? <Link to={`/app/contacts/${t.contact_id}`} className="text-small text-mute underline underline-offset-2">{t.contacts!.email}</Link> : null}</>}
+              <span className="text-small text-mute">{ago(t.created_at)}</span></div>
+            <p className="whitespace-pre-line break-words text-reading">{t.description || tr("No description.")}</p>
           </article>
-
-          <ol className="relative mt-4 space-y-3 before:absolute before:bottom-0 before:left-[17px] before:top-0 before:w-px before:bg-line">
+          {talk.isError && <p role="alert" className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-body text-warn">{tr("We couldn't load the messages.")} <button type="button" className="font-semibold underline" onClick={() => talk.refetch()}>{tr("Try again")}</button></p>}
+          {mine && !t.merged_into && (t.status === "resolved" || t.status === "closed") && (t.resolved_at || t.rating) && <Rate ticket={t} busy={own.isPending} onSave={(v) => own.mutate(v)} />}
+          {talk.isPending && <div className="mt-3"><Skeleton rows={2} className="h-20" /></div>}
+          <ol className="mt-3 space-y-3">
             {feed.map((f) => f.kind === "event" ? (
-              <li key={`e${f.e.id}`} className="relative flex items-center gap-3 pl-10 text-[13px] text-mute">
-                <span className="absolute left-[13px] size-[9px] rounded-full border border-line-strong bg-paper" />
-                <span><span className="font-medium text-fg">{f.e.automation ? tr("Automation: {x}", { x: f.e.automation }) : routedBySystem(f.e, t) ? tr("Routing") : name(f.e.actor_id)}</span> {EVENT_TEXT[f.e.type]?.(f.e, name) ?? f.e.type}</span>
+              <li key={`e${f.e.id}`} className="flex items-baseline gap-2 px-4 text-small text-mute">
+                <span className="min-w-0"><span className="font-medium text-fg">{f.e.automation ? tr("Automation: {x}", { x: f.e.automation }) : routedBySystem(f.e, t) ? tr("Routing") : by(f.e, f.e.actor_id)}</span> {EVENT_TEXT[f.e.type]?.(f.e, name, mine) ?? f.e.type}</span>
                 <span className="ml-auto shrink-0">{ago(f.e.created_at)}</span>
               </li>
+            ) : f.kind === "merged" ? (
+              <li key={f.m.id} className="card p-4">
+                <p className="mb-1 text-small text-mute">{tr("Merged from")} <Link className="font-medium text-fg underline underline-offset-2" to={`/app/tickets/${f.m.id}`}>{ticketRef(f.m.number)}</Link> · {f.m.contacts ? contactName(f.m.contacts) : name(f.m.requester_id)} · {ago(f.m.created_at)}</p>
+                <p className="font-medium">{f.m.title}</p><p className="whitespace-pre-line break-words text-reading">{f.m.description}</p>{fileList(f.m.id)}
+              </li>
             ) : (
-              <li key={f.c.id} className="relative pl-10">
-                <span className="absolute left-1 top-4">{f.c.automation
-                  ? <span className="grid size-[26px] place-items-center rounded-full bg-ink text-on-ink ring-2 ring-paper" aria-hidden="true"><Sparkle size={13} /></span>
-                  : <Avatar name={name(f.c.author_id)} color={people?.get(f.c.author_id)?.avatar_color} size={26} ring />}</span>
-                <article className={clsx("card p-4", f.c.is_internal && "border-dashed !border-rose/40 !bg-rose/[.05]")}>
-                  <div className="mb-2 flex items-center gap-2 text-[13px]">
-                    <span className="font-medium">{f.c.automation ? tr("Automation: {x}", { x: f.c.automation }) : name(f.c.author_id)}</span>
-                    {f.c.is_internal && <span className="inline-flex items-center gap-1 font-medium text-rose-ink"><Lock size={11} /> {tr("Internal note")}</span>}
-                    <span className="ml-auto text-mute">{ago(f.c.created_at)}</span>
+              <li key={f.c.id} className="group">
+                <article className={clsx("rounded-xl border p-4", f.c.is_internal ? "border-dashed border-warn/60 bg-warn-soft" : "border-line bg-surface")}>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2 text-body">
+                    {f.c.automation ? <span className="grid size-6 place-items-center rounded-full bg-ink text-on-ink" aria-hidden><Sparkle size={12} /></span> : <Avatar name={by(f.c, f.c.author_id)} color={people?.get(f.c.author_id ?? "")?.avatar_color} size={24} />}
+                    <span className="font-medium">{f.c.automation ? tr("Automation: {x}", { x: f.c.automation }) : by(f.c, f.c.author_id)}</span>
+                    {f.c.contact_id && outside}
+                    {/* whoever the file names may never have written this here */}
+                    {f.c.imported_by && <span className="rounded-md bg-fg/[.06] px-1.5 py-0.5 text-small text-mute">{tr("Imported by {name}", { name: people?.get(f.c.imported_by)?.full_name ?? tr("former member") })}</span>}
+                    {f.c.is_internal && <span className="inline-flex items-center gap-1 text-small font-semibold text-warn"><Lock size={11} /> {tr("Internal note")}</span>}
+                    {f.c.ticket_id !== id && <span className="text-small text-mute">{ticketRef(merged.find((m) => m.id === f.c.ticket_id)?.number ?? 0)}</span>}
+                    <span className="text-small text-mute">{ago(f.c.created_at)}</span>
+                    {me.isStaff && !f.c.automation && <button type="button" className="ml-auto text-small text-mute underline underline-offset-2 hover:text-fg focus-visible:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
+                      onClick={() => { setSplit(f.c); setSplitTitle(f.c.body.split("\n")[0]!.slice(0, 120)); }}>{tr("New ticket from this")}</button>}
                   </div>
-                  <p className="whitespace-pre-line text-[15px] leading-relaxed">{f.c.body}</p>
+                  <p className="whitespace-pre-line break-words text-reading">{withMentions(f.c)}</p>
+                  {fileList(f.c.id)}
                 </article>
               </li>
             ))}
           </ol>
 
-          {canComment && (
-            <form onSubmit={submit} className="card mt-5 p-4">
-              <label htmlFor="reply" className="sr-only">{tr("Reply")}</label>
-              <textarea id="reply" className="field min-h-[110px] resize-y border-0 !bg-transparent !p-1 !shadow-none" placeholder={internal ? tr("Note for the team only…") : tr("Write a reply…")} value={body} onChange={(e) => setBody(e.target.value)} maxLength={20000} />
-              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                {me.isStaff && (
-                  <>
-                    <label className="flex cursor-pointer items-center gap-2 text-[13.5px] text-mute">
-                      <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} className="accent-[#ff4f6d]" /> {tr("Internal note")}
-                    </label>
-                    <button type="button" className="btn btn-quiet btn-sm" onClick={() => draft.mutate()} disabled={draft.isPending}>
-                      {draft.isPending ? <Spinner size={12} /> : <Sparkle size={13} />} {tr("Draft reply")}
-                    </button>
-                    {draftSource && <AiBadge source={draftSource} />}
-                  </>
-                )}
-                <button className="btn btn-solid btn-sm ml-auto" disabled={!body.trim() || send.isPending}>{send.isPending ? <Spinner size={12} /> : internal ? tr("Add note") : tr("Send reply")}</button>
-              </div>
-              <ErrorNote error={send.error} />
-            </form>
+          {me.isStaff && t.rating != null && !mine && (
+            <div className="card mt-4 p-4 text-body"><p className="font-medium">{tr("{name} rated this {n} out of 5", { name: asker ?? tr("Someone"), n: t.rating })}</p>{t.rating_comment && <p className="mt-1 whitespace-pre-line text-mute">{t.rating_comment}</p>}</div>
           )}
 
-          {t.status === "closed" && t.requester_id === me.id && (
-            <div className="card mt-5 flex flex-wrap items-center gap-4 p-5">
-              <p className="text-[14px]">{t.rating ? tr("Thanks for the feedback.") : tr("How did we do?")}</p>
-              <div className="flex gap-1" role="radiogroup" aria-label={tr("Rate the resolution")}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} role="radio" aria-checked={t.rating === n} aria-label={tr(n > 1 ? "{n} stars" : "{n} star", { n })} onClick={() => patch.mutate({ rating: n })}
-                    className={clsx("transition-colors", (t.rating ?? 0) >= n ? "text-[#e0a13a]" : "text-dim hover:text-[#e0a13a]")}>
-                    <Star size={22} filled={(t.rating ?? 0) >= n} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {canWrite && <Composer ref={composer} ticket={t} lang={t.contacts?.lang} people={people} statuses={statuses} blocked={blocked} onTyping={setTyping}
+            notice={!others.length ? null : replying.length ? tr("{names} is writing on this ticket", { names: replying.map((o) => o.name).join(", ") }) : tr("{names} also has this ticket open", { names: others.map((o) => o.name).join(", ") })} urgent={replying.length > 0} />}
+          <div ref={end} />
+          {!canWrite && !t.merged_into && <p className="mt-4 text-center text-body text-mute">{t.status === "cancelled" ? tr("This request was cancelled.") : tr("This ticket is closed. Reopen it from its status, or open a new one after 14 days.")}</p>}
         </section>
+      </div>
+      <MergeDialog open={merging} onClose={() => setMerging(false)} drops={[t]} changes={changes} onMerged={(k) => nav(`/app/tickets/${k.id}`)} />
+      <Dialog open={!!split} onClose={() => setSplit(null)} title={tr("New ticket from this message")}
+        footer={<><Button variant="ghost" onClick={() => setSplit(null)}>{tr("Cancel")}</Button><Button disabled={splitTitle.trim().length < 3} loading={doSplit.isPending} onClick={() => doSplit.mutate()}>{tr("Create ticket")}</Button></>}>
+        <label className="label" htmlFor="split-title">{tr("Short title")}</label><input id="split-title" className="field" maxLength={200} value={splitTitle} onChange={(e) => setSplitTitle(e.target.value)} />
+        <p className="mt-3 text-mute">{split?.is_internal ? tr("This is an internal note: the new ticket is opened in your name and the requester doesn't see it.") : tr("The new ticket is opened for the person who wrote this message, and is linked to this one.")}</p>
+      </Dialog>
+      {changes.bar}
     </Split>
+  );
+}
+
+/** One click on a star confirms the fix and rates it. */
+function Rate({ ticket: t, busy, onSave }: { ticket: TicketRow; busy: boolean; onSave: (v: { status?: TicketStatus; rating?: number; rating_comment?: string | null }) => void }) {
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <div className="card mt-4 p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="text-body font-medium">{t.rating ? tr("Thanks for the feedback.") : t.status === "resolved" ? tr("Is it fixed? Rate it to close the request.") : tr("How did we do?")}</p>
+        <div className="flex" role="radiogroup" aria-label={tr("Rate the resolution")}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" role="radio" disabled={busy} aria-checked={t.rating === n} aria-label={tr(n > 1 ? "{n} stars" : "{n} star", { n })} onClick={() => onSave({ rating: n, ...(t.status === "resolved" && { status: "closed" as const }) })}
+              className={clsx("grid min-h-9 min-w-9 place-items-center", (t.rating ?? 0) >= n ? "text-dot-queued" : "text-mute hover:text-dot-queued")}><Star size={22} filled={(t.rating ?? 0) >= n} /></button>
+          ))}
+        </div>
+        {t.status === "resolved" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onSave({ status: "in_progress" })}>{tr("Still broken")}</Button>}
+      </div>
+      {t.rating != null && (
+        <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); onSave({ rating_comment: (note ?? t.rating_comment ?? "").trim() || null }); setNote(null); }}>
+          <label htmlFor="rating-note" className="label w-full">{tr("What went well, or what could be better?")}</label>
+          <input id="rating-note" className="field min-w-0 flex-1" maxLength={1000} value={note ?? t.rating_comment ?? ""} onChange={(e) => setNote(e.target.value)} />
+          <Button type="submit" variant="ghost" disabled={busy || note === null}>{tr("Save comment")}</Button>
+        </form>
+      )}
+    </div>
   );
 }

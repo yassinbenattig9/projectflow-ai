@@ -154,7 +154,7 @@ export default function CopilotPanel() {
       )}
 
       <form onSubmit={submit} className="shrink-0 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-end gap-2 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 transition-shadow focus-within:border-rose focus-within:shadow-[0_0_0_3px_rgb(255_79_109/.18)]">
+        <div className="flex items-end gap-2 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 transition-shadow focus-within:border-focus focus-within:shadow-[0_0_0_3px_rgb(255_79_109/.18)]">
           <label htmlFor={`${titleId}-input`} className="sr-only">{t("Message the copilot")}</label>
           <textarea id={`${titleId}-input`} ref={input} rows={1} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }}

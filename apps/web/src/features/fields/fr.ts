@@ -24,7 +24,6 @@ export default {
   "“{name}” already has answers on tickets, so it was deactivated instead.": "« {name} » a déjà des réponses sur des tickets : il a été désactivé à la place.",
   "Edit field": "Modifier le champ",
   "New field": "Nouveau champ",
-  "Label": "Libellé",
   "Label in French": "Libellé en français",
   "(optional)": "(facultatif)",
   "Help text": "Texte d’aide",

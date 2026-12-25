@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { useId, useState, type FormEvent } from "react";
 import { Plus, X } from "../../components/icons";
-import { Avatar, ErrorNote, Spinner, useToast } from "../../components/ui";
+import { Avatar, ErrorNote, Spinner, useConfirm, useToast } from "../../components/ui";
 import { FeaturePanels } from "../Panels";
 import { useLive, usePeople } from "../../lib/data";
 import { t } from "../../lib/prefs";
@@ -61,6 +61,7 @@ export function ProjectOverview({ project, overview, onOpenTab }: { project: Pro
     onError: (e) => toast(e.message, "bad"),
   });
 
+  const [confirm, dialog] = useConfirm();
   const o = overview;
   const ratio = o?.total_tasks ? o.done_tasks / o.total_tasks : 0;
   const stats = [
@@ -112,13 +113,14 @@ export function ProjectOverview({ project, overview, onOpenTab }: { project: Pro
           <p className="mr-auto text-[13.5px] text-mute">{project.status === "on_hold" ? t("This project is on hold.") : project.status === "done" ? t("This project is done.") : t("Move the project along when the team does.")}</p>
           {actions.map((a) => (
             <button key={a.to} className={clsx("btn btn-sm", a.quiet ? "btn-quiet" : a.to === "done" ? "btn-solid" : "btn-ghost")} disabled={status.isPending}
-              onClick={() => (a.to !== "cancelled" || confirm(t("Cancel “{title}”? Its tasks stay on the board.", { title: project.title }))) && status.mutate(a.to)}>
+              onClick={async () => { if (a.to !== "cancelled" || await confirm({ title: t("Cancel “{title}”?", { title: project.title }), body: t("Its tasks stay on the board. Repeating ones stop."), action: t("Cancel project"), danger: true })) status.mutate(a.to); }}>
               {a.label()}
             </button>
           ))}
         </section>
       )}
       <FeaturePanels where="main" entity="project" id={project.id} orgId={me.orgId} />
+      {dialog}
     </div>
   );
 }
@@ -252,10 +254,12 @@ export function MilestonesTab({ project }: { project: ProjectLite }) {
     onSettled: done,
     onError: (e) => toast(e.message, "bad"),
   });
+  const [confirm, dialog] = useConfirm();
   const add = (e: FormEvent) => { e.preventDefault(); if (name.trim() && date) { run.mutate({ kind: "add", name: name.trim(), due_date: date }); setName(""); } };
 
   return (
     <section className="card p-5" aria-labelledby={`${id}-h`}>
+      {dialog}
       <h2 id={`${id}-h`} className="mb-1 text-[15px] font-medium">{t("Milestones")}</h2>
       <p className="mb-4 text-[13px] text-mute">{t("Key dates the project commits to. A milestone past its date and not done puts the project at risk.")}</p>
       {isPending ? <div className="space-y-2"><div className="skeleton h-10" /><div className="skeleton h-10" /></div> : (
@@ -287,7 +291,7 @@ export function MilestonesTab({ project }: { project: ProjectLite }) {
                     {canManage && (
                       <span className="flex">
                         <button className="rounded-md p-1.5 text-mute hover:bg-fg/[.06] hover:text-fg" onClick={() => setEditing(m.id)} aria-label={t("Edit milestone {name}", { name: m.name })}><Pencil size={13} /></button>
-                        <button className="rounded-md p-1.5 text-mute hover:bg-fg/[.06] hover:text-rose-ink" onClick={() => confirm(t("Delete the milestone “{name}”?", { name: m.name })) && run.mutate({ kind: "delete", id: m.id })} aria-label={t("Delete milestone {name}", { name: m.name })}><Trash size={13} /></button>
+                        <button className="rounded-md p-1.5 text-mute hover:bg-fg/[.06] hover:text-rose-ink" onClick={async () => { if (await confirm({ title: t("Delete the milestone “{name}”?", { name: m.name }), body: t("Its date disappears from the timeline. The tasks are not touched."), action: t("Delete milestone"), danger: true })) run.mutate({ kind: "delete", id: m.id }); }} aria-label={t("Delete milestone {name}", { name: m.name })}><Trash size={13} /></button>
                       </span>
                     )}
                   </>

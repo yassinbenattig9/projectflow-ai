@@ -217,7 +217,7 @@ function AddMenu({ label, options, onPick }: { label: string; options: { value: 
   const id = useId();
   return (
     <div className="mt-3">
-      <label htmlFor={id} className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-[14px] font-medium text-mute hover:bg-fg/[.05] hover:text-fg focus-within:outline-2 focus-within:outline-rose">
+      <label htmlFor={id} className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-[14px] font-medium text-mute hover:bg-fg/[.05] hover:text-fg focus-within:outline-2 focus-within:outline-focus">
         <Plus size={14} /> {label}
         <select id={id} value="" onChange={(e) => { if (e.target.value) onPick(e.target.value); }} className="absolute inset-0 cursor-pointer opacity-0">
           <option value="">{label}</option>
@@ -261,7 +261,7 @@ function NumberWord({ label, value, min, max, onChange }: { label: string; value
     <input type="number" inputMode="numeric" aria-label={label} min={min} max={max} value={text}
       onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (Number.isInteger(n) && n >= min && n <= max) onChange(n); }}
       onBlur={() => { const n = Math.min(max, Math.max(min, Math.round(Number(text) || min))); setText(String(n)); onChange(n); }}
-      className="w-[4.5rem] rounded-[10px] border border-line-strong bg-surface px-2.5 py-1.5 text-center text-[14.5px] font-medium tabular focus:border-rose focus:outline-none" />
+      className="w-[4.5rem] rounded-[10px] border border-line-strong bg-surface px-2.5 py-1.5 text-center text-[14.5px] font-medium tabular focus:border-focus focus:outline-none" />
   );
 }
 
@@ -283,7 +283,7 @@ function ConditionRow({ c, first, match, family, vocab, onChange, onRemove }: {
       {kind === "hours" && <span>{t("is")}</span>}
       {kind === "text" && (
         <input aria-label={t("Words to look for")} value={String(c.value ?? "")} maxLength={200} onChange={(e) => onChange({ ...c, value: e.target.value })} placeholder={t("words…")}
-          className="w-44 rounded-[10px] border border-line-strong bg-surface px-3 py-1.5 text-[14.5px] focus:border-rose focus:outline-none" />
+          className="w-44 rounded-[10px] border border-line-strong bg-surface px-3 py-1.5 text-[14.5px] focus:border-focus focus:outline-none" />
       )}
       {kind === "hours" && <Pick label={t("When")} value={String(c.value ?? "outside")} options={values} onChange={(v) => onChange({ ...c, value: v })} />}
       {(kind === "enum" || kind === "ref") && (c.op === "is" || c.op === "is_not") && (

@@ -37,7 +37,7 @@ export function Lightbox({ images, index, urls, onIndex, onClose, onDownload, pe
             <p className="truncate text-[14px] font-medium">{img.filename}</p>
             <p className="text-[12px] text-mute">
               {many && <span className="tabular-nums">{t("{n} of {total}", { n: index + 1, total: images.length })} · </span>}
-              {[people?.get(img.uploaded_by)?.full_name, ago(img.created_at)].filter(Boolean).join(" · ")}
+              {[people?.get(img.uploaded_by ?? "")?.full_name ?? (img.contact_id && t("Customer")), ago(img.created_at)].filter(Boolean).join(" · ")}
             </p>
           </div>
           <button type="button" className="btn btn-quiet btn-sm !px-2" onClick={() => onDownload(img)} aria-label={t("Download “{name}”", { name: img.filename })} title={t("Download")}>

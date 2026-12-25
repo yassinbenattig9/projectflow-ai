@@ -31,6 +31,9 @@ export const KINDS: Kind[] = [
   { key: "organizations", tables: ["organizations"], label: () => t("Organization"), noun: () => t("organization settings"), subject: title },
   { key: "projects", tables: ["project", "projects", "project_members", "milestones"], label: () => t("Projects"), noun: () => t("project"), subject: title },
   { key: "tasks", tables: ["task", "tasks"], label: () => t("Tasks"), noun: () => t("task"), subject: title },
+  { key: "sprints", tables: ["sprints"], label: () => t("Sprints"), noun: () => t("sprint##audit"), subject: title },
+  { key: "project_templates", tables: ["project_templates"], label: () => t("Project templates"), noun: () => t("project template"), subject: title },
+  { key: "task_views", tables: ["task_views"], label: () => t("Saved views"), noun: () => t("saved view"), subject: title },
   { key: "timesheets", tables: ["timesheet", "timesheet_weeks", "time_entries"], label: () => t("Timesheets"), noun: () => t("timesheet"),
     subject: (r, _ids, n) => t("{name}, week of {date}", { name: who(n, r.user_id), date: day(r.week_start ?? r.work_date) }) },
   { key: "leave", tables: ["leave", "leave_requests"], label: () => t("Leave"), noun: () => t("leave request"),
@@ -43,6 +46,18 @@ export const KINDS: Kind[] = [
   { key: "approvals", tables: ["ticket_approvals"], label: () => t("Approvals"), noun: () => t("approval"), subject: (r, _ids, n) => who(n, r.approver_id) },
   { key: "fields", tables: ["field_defs"], label: () => t("Request fields"), noun: () => t("request field"), subject: (r) => String(r.label ?? "") },
   { key: "automations", tables: ["automation_rules"], label: () => t("Automations"), noun: () => t("automation rule"), subject: title },
+  { key: "ticket_statuses", tables: ["ticket_statuses"], label: () => t("Ticket statuses"), noun: () => t("ticket status"), subject: (r) => String(r.name || r.core || "") },
+  { key: "canned_replies", tables: ["canned_replies"], label: () => t("Canned replies"), noun: () => t("canned reply"), subject: title },
+  { key: "ticket_links", tables: ["ticket_links", "ticket_watchers"], label: () => t("Ticket links and followers"), noun: () => t("ticket link or follower"), subject: (r, _ids, n) => n(r.user_id) ?? String(r.kind ?? "") },
+  { key: "contacts", tables: ["contacts"], label: () => t("Customers"), noun: () => t("customer"), subject: (r) => String(r.full_name || r.email || "") },
+  { key: "portal", tables: ["portal_settings"], label: () => t("Customer portal"), noun: () => t("portal settings"), subject: (r) => String(r.slug ?? "") },
+  { key: "exports", tables: ["workspace_export"], label: () => t("Exports"), noun: () => t("workspace export"), subject: () => "" },
+  { key: "imports", tables: ["imports"], label: () => t("Imports"), noun: () => t("import"), subject: (r) => String(r.file_name ?? "") },
+  { key: "billing", tables: ["subscriptions", "billing_requests"], label: () => t("Plan & usage"), noun: () => t("plan"), subject: (r) => String(r.plan ?? "") },
+  { key: "api_keys", tables: ["api_keys"], label: () => t("API keys"), noun: () => t("API key"), subject: title },
+  { key: "blocked-mail", tables: ["mail_suppressions"], label: () => t("Blocked addresses"), noun: () => t("blocked address"), subject: (r) => String(r.email ?? "") },
+  { key: "webhooks", tables: ["webhook_endpoints"], label: () => t("Webhooks"), noun: () => t("webhook"), subject: title },
+  { key: "security", tables: ["security", "security_settings", "workspace_domains"], label: () => t("Sign-in and security"), noun: () => t("security settings"), subject: (r) => String(r.domain ?? "") },
 ];
 
 const humanize = (s: string) => s.replace(/_/g, " ");

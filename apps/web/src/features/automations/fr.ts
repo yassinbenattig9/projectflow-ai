@@ -11,7 +11,6 @@ export default {
   "Automation switched on": "Automatisation activée",
   "Automation switched off": "Automatisation désactivée",
   "No automations yet": "Aucune automatisation pour l’instant",
-  "Start from a template": "Partir d’un modèle",
   "Let the routine work run itself: alerts on critical tickets, reminders to requesters, follow-ups on overdue tasks.":
     "Laissez la routine tourner toute seule : alertes sur les tickets critiques, relances des demandeurs, suivi des tâches en retard.",
   "{on} of {n} switched on": "{on} sur {n} activées",
@@ -65,7 +64,6 @@ export default {
   "Automation created": "Automatisation créée",
   "Automation deleted": "Automatisation supprimée",
   "Test this automation": "Tester cette automatisation",
-  "Breadcrumb": "Fil d’Ariane",
   "Untitled": "Sans titre",
   "Name": "Nom",
   "Name this automation": "Nommez cette automatisation",

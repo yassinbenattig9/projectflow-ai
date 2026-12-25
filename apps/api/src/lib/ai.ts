@@ -25,6 +25,12 @@ export const untrusted = (label: string, text: string) =>
  * The result is validated with zod; on any failure we return null and the caller uses its fallback.
  */
 export async function structured<T>(opts: {
+  /** The workspace that pays: every call counts against its monthly AI actions. */
+  org: string;
+  /** Who asked. Null: the app itself (email triage, automatic replies). */
+  user: string | null;
+  /** Nobody clicked for this: when AI is used up, return null so the caller's fallback takes over instead of an error. */
+  automatic?: boolean;
   model: Tier;
   system: string;
   prompt: string;
@@ -33,6 +39,14 @@ export async function structured<T>(opts: {
   parse: z.ZodType<T>;
   maxTokens?: number;
 }): Promise<T | null> {
+  if (!provider) return null;
+  try {
+    // loaded here: limits.ts needs the database settings, which importing this file must not
+    await (await import("./limits.js")).limit("ai", opts.user, opts.org);
+  } catch (e) {
+    if (opts.automatic || opts.user === null) return null;
+    throw e;
+  }
   if (groqKey) return groq(opts, groqKey);
   if (!client) return null;
   try {

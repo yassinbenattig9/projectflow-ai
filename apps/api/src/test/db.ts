@@ -5,6 +5,8 @@
  * Usage in a feature test: `beforeAll(bootDb, 120_000)`, then `as(KARIM, async (tx) => ...)`.
  */
 import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { fuzzystrmatch } from "@electric-sql/pglite/contrib/fuzzystrmatch";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +27,7 @@ const PLATFORM = `
   alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
   alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
   create table auth.users (instance_id uuid, id uuid primary key, aud text, role text, email text, encrypted_password text,
-    email_confirmed_at timestamptz, raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz,
+    email_confirmed_at timestamptz, confirmation_sent_at timestamptz, raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz,
     confirmation_token text, email_change text, email_change_token_new text, recovery_token text);
   create table auth.identities (id uuid, provider_id text, user_id uuid, identity_data jsonb, provider text,
     last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
@@ -90,7 +92,7 @@ export const fails = (p: Promise<unknown>, msg: RegExp) => expect(p).rejects.toT
 
 /** Boot Postgres with every migration (in order), then seed.sql and seeds/*.sql. Call once per test file. */
 export async function bootDb() {
-  db = await PGlite.create({ extensions: { pgcrypto } });
+  db = await PGlite.create({ extensions: { fuzzystrmatch, pg_trgm, pgcrypto } });
   await db.exec(PLATFORM);
   for (const f of readdirSync(join(root, "migrations")).sort()) {
     await db.exec(readFileSync(join(root, "migrations", f), "utf8").replace("create extension if not exists pg_cron;", ""));

@@ -1,6 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { FR } from "./fr";
-import { t } from "./prefs";
+import { FR, t } from "./prefs";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -33,10 +32,10 @@ export async function api<T>(path: string, body?: unknown, method: "GET" | "POST
 }
 
 // Messages raised with values (raise exception 'transition % → % not allowed'): the French key keeps the % slots, filled in order.
-const TEMPLATES = Object.keys(FR).filter((k) => k.includes("%") && !k.includes("{"))
+const templates = () => Object.keys(FR).filter((k) => k.includes("%") && !k.includes("{"))
   .map((k) => [new RegExp(`^${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "(.+?)")}$`), k] as const);
 const fill = (m: string) => {
-  for (const [re, k] of TEMPLATES) { const v = m.match(re); if (v) { let i = 1; return t(k).replace(/%/g, () => v[i++] ?? ""); } }
+  for (const [re, k] of templates()) { const v = m.match(re); if (v) { let i = 1; return t(k).replace(/%/g, () => v[i++] ?? ""); } }
   return t(m);
 };
 

@@ -4,6 +4,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { z } from "zod";
 import { structured, untrusted } from "./ai.js";
 import { triageHeuristic } from "./heuristics.js";
+import { htmlToText } from "./mail-html.js";
+import { REPLY_MARKER } from "./mail-templates.js";
 
 /** One email, whatever MCP server it came from. `text` may be empty until the message is read. */
 export interface Email {
@@ -107,7 +109,9 @@ function headers(chunk: string): Raw {
 }
 
 const pick = (r: Raw, ...keys: string[]) => keys.map((k) => r[k]).find((v) => v != null && v !== "");
-const plain = (html: string) => html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim();
+const plain = (html: string) => htmlToText(html);
+// a real tag, not the "<alice@example.com>" of a plain-text message, whose line breaks matter
+const HTML_TAG = /<\/?(html|body|div|p|br|table|t[dr]|span|ul|ol|li|a|b|i|strong|em|h[1-6]|blockquote|pre|font|img|style|script)(\s[^<>]{0,2000})?\/?>/i;
 
 export function parseAddress(v: unknown): { email: string; name: string | null } | null {
   if (Array.isArray(v)) return parseAddress(v[0]);
@@ -194,7 +198,7 @@ export function normalize(r: Raw): Email | null {
   const from = parseAddress(pick(r, "from", "sender"));
   if (id == null || !from) return null;
   const body = pick(r, "text", "body", "textBody", "content", "plain", "snippet", "bodyPreview");
-  const text = typeof body === "string" ? (/<\/?[a-z][\s\S]*>/i.test(body) ? plain(body) : body)
+  const text = typeof body === "string" ? (HTML_TAG.test(body) ? plain(body) : body)
     : body && typeof body === "object" ? String((body as Raw).text ?? (body as Raw).plain ?? plain(String((body as Raw).html ?? (body as Raw).content ?? ""))) : "";
   const when = pick(r, "receivedAt", "received_at", "date", "receivedDateTime", "internalDate");
   const ms = typeof when === "number" || /^\d{12,}$/.test(String(when)) ? Number(when) : Date.parse(String(when));
@@ -271,8 +275,11 @@ export async function withMailbox<T>(cfg: MailConfig, fn: (m: Mailbox) => Promis
 // ─────────────────────────────────────────── cleaning (the text is untrusted either way: this only trims noise)
 export function cleanEmail(text: string): string {
   const out: string[] = [];
-  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  for (const [i, line] of lines.entries()) {
     const l = line.trim();
+    if (l.includes(REPLY_MARKER.trim())) break; // our own mail quoted below the answer
+    if (/^(on|le) \S/i.test(l) && /^[^\n]{0,200}(wrote|a écrit) ?:$/i.test(lines[i + 1]?.trim() ?? "") && out.some((x) => x.trim())) break; // the same header, wrapped on two lines
     if (/^(--|__+|—)$/.test(l) || /^(sent from my|envoyé de mon|envoyé depuis|get outlook for)/i.test(l)) break; // signature
     if (/^-{2,}\s*(original message|message d'origine|forwarded message|message transféré)/i.test(l)) break;
     if (/^(on .+ wrote:|le .+ a écrit ?:)$/i.test(l)) break; // quoted reply header
@@ -339,8 +346,9 @@ export function classifyFallback(m: Pick<Email, "from" | "subject">, rawBody: st
   return { ...base, is_request: false, confidence: 0.5, reason: FALLBACK_REASONS.none };
 }
 
-export async function classify(m: Pick<Email, "from" | "subject">, body: string, c: Catalog, lang?: "en" | "fr"): Promise<Verdict> {
+export async function classify(m: Pick<Email, "from" | "subject">, body: string, c: Catalog, lang: "en" | "fr" | undefined, orgId: string): Promise<Verdict> {
   const ai = await structured({
+    org: orgId, user: null,
     model: "fast",
     tool: "email_intake",
     system:

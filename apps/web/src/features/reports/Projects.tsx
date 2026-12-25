@@ -82,8 +82,8 @@ export function ProjectsView({ r, range }: { r: ProjectsReport; range: { from: s
 
       <ReportSection title={t("Task throughput")} sub={t("Tasks created and completed each week, in the organization's time zone.")}
         insight={insight(t("Tasks completed"), cur.done, prev.done, "up", { steady: 5 })}
-        csv={{ name: file("task-throughput"), rows: [[t("Week of"), t("Created"), t("Completed"), t("Cycle time · median (days)")], ...r.throughput.map((w) => [w.d, w.created, w.done, w.cycle_median])] }}
-        columns={[{ label: t("Week of") }, { label: t("Created"), num: true }, { label: t("Completed"), num: true }, { label: t("Cycle time · median"), num: true }]}
+        csv={{ name: file("task-throughput"), rows: [[t("Week of"), t("Created##count"), t("Completed"), t("Cycle time · median (days)")], ...r.throughput.map((w) => [w.d, w.created, w.done, w.cycle_median])] }}
+        columns={[{ label: t("Week of") }, { label: t("Created##count"), num: true }, { label: t("Completed"), num: true }, { label: t("Cycle time · median"), num: true }]}
         rows={r.throughput.map((w) => [fmtDay(w.d, { day: "numeric", month: "short", year: "numeric" }), fmtNum(w.created), fmtNum(w.done), fmtDays(w.cycle_median)])}>
         <TimeChart data={r.throughput} xFmt={xFmt("week")} yLabel={t("Tasks")} series={[
           { key: "created", name: t("Tasks created"), color: c.s1, kind: "bar" },
@@ -102,7 +102,7 @@ export function ProjectsView({ r, range }: { r: ProjectsReport; range: { from: s
           columns={[{ label: t("Milestone") }, { label: t("Due") }, { label: t("Completed") }, { label: t("Days late"), num: true }]}
           rows={r.milestones.map((m) => [
             <span key="m"><span className="block">{m.name}</span><span className="text-[11.5px] text-dim">{m.project}</span></span>,
-            fmtDay(m.due_date), m.done_on ? fmtDay(m.done_on) : t("Open"),
+            fmtDay(m.due_date), m.done_on ? fmtDay(m.done_on) : t("Open##one"),
             m.slip_days == null ? "—" : m.slip_days > 0 ? (m.done ? t(m.slip_days === 1 ? "{n} day late" : "{n} days late", { n: m.slip_days }) : t(m.slip_days === 1 ? "{n} day overdue" : "{n} days overdue", { n: m.slip_days })) : t("On time"),
           ])} tableOpen />
       </div>

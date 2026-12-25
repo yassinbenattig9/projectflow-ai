@@ -39,6 +39,7 @@ export default function Editor() {
   const [tags, setTags] = useState("");
   const [categoryId, setCategoryId] = useState(params.get("category") ?? "");
   const [audience, setAudience] = useState<KbAudience>("everyone");
+  const [isPublic, setIsPublic] = useState(false);
   const [lang, setLang] = useState<Lang>(getLang()); // defaults to the author's UI language
   const [groupId, setGroupId] = useState<string | null>(null);
   const translateFrom = slug ? null : params.get("translate");
@@ -49,7 +50,7 @@ export default function Editor() {
     if (!existing || loaded.current) return;
     loaded.current = true;
     setTitle(existing.title); setSummary(existing.summary); setBody(existing.body); setTags(existing.tags.join(", "));
-    setCategoryId(existing.category_id ?? ""); setAudience(existing.audience); setLang(existing.lang);
+    setCategoryId(existing.category_id ?? ""); setAudience(existing.audience); setIsPublic(existing.is_public); setLang(existing.lang);
   }, [existing]);
 
   // "Translate with AI": draft the other language of an existing article, saved as a linked translation
@@ -74,7 +75,7 @@ export default function Editor() {
   const save = useMutation({
     mutationFn: async (publish: boolean) => {
       const row = {
-        title: title.trim(), summary: summary.trim(), body, category_id: categoryId || null, audience, lang,
+        title: title.trim(), summary: summary.trim(), body, category_id: categoryId || null, audience, lang, ...(me.isLead ? { is_public: isPublic && audience === "everyone" } : {}),
         tags: [...new Set(tags.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 12),
         ...(existing?.status === "archived" ? {} : { status: publish ? "published" : "draft" }),
       };
@@ -204,6 +205,12 @@ export default function Editor() {
                   </label>
                 ))}
               </div>
+              {audience === "everyone" && (me.isLead || isPublic) && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[13.5px]">
+                  <input type="checkbox" className="mt-0.5 size-4" checked={isPublic} disabled={!me.isLead} onChange={(e) => setIsPublic(e.target.checked)} />
+                  <span>{t("Also show it on the public portal")}<span className="block text-[12.5px] text-mute">{t("Anyone on the internet can read it once it's published. Check that it holds nothing internal.")}</span></span>
+                </label>
+              )}
             </fieldset>
           </div>
 
@@ -212,7 +219,7 @@ export default function Editor() {
             {existing?.status === "archived" ? (
               <button className="btn btn-solid h-11 w-full" disabled={!valid || save.isPending}>{save.isPending ? <Spinner /> : t("Save changes")}</button>
             ) : <>
-              <button className="btn btn-rose h-11 w-full" disabled={!valid || save.isPending}>{save.isPending ? <Spinner /> : isPublished ? t("Update article") : t("Publish")}</button>
+              <button className="btn btn-solid h-11 w-full" disabled={!valid || save.isPending}>{save.isPending ? <Spinner /> : isPublished ? t("Update article") : t("Publish")}</button>
               {!isPublished && <button type="button" className="btn btn-ghost h-11 w-full" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t("Save as draft")}</button>}
               {isPublished && <button type="button" className="btn btn-quiet h-10 w-full" disabled={!valid || save.isPending} onClick={() => save.mutate(false)}>{t("Unpublish to draft")}</button>}
             </>}

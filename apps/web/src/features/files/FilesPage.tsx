@@ -65,7 +65,7 @@ export default function FilesPage() {
   useEffect(() => { const h = setTimeout(() => text !== f.q && set("q", text.trim() ? text : ""), 250); return () => clearTimeout(h); });
 
   const key = ["files", "org", me.orgId, f];
-  useLive("attachments", [["files", "org", me.orgId]]);
+  useLive("attachments", [["files", "org", me.orgId]], `org_id=eq.${me.orgId}`);
   const list = useQuery({
     queryKey: key,
     enabled: me.isStaff,
@@ -94,7 +94,7 @@ export default function FilesPage() {
 
   return (
     <Page wide>
-      <PageHeader eyebrow={t("Workspace")} title={t("Every")} accent={t("file")}>
+      <PageHeader title={t("Files")}>
         {t("Everything attached to tickets, tasks, projects, docs and articles that you can see.")}
       </PageHeader>
 
@@ -170,7 +170,7 @@ export default function FilesPage() {
                         <span className="block text-[11.5px] text-dim">{ENTITY_LABEL[r.entity_type]()}</span>
                         {parent ? <Link to={parent.to} className="block truncate hover:underline">{parent.label}</Link> : <span className="text-mute">—</span>}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5"><Uploader id={r.uploaded_by} people={people} /></td>
+                      <td className="whitespace-nowrap px-4 py-2.5">{r.contact_id ? t("Customer") : <Uploader id={r.uploaded_by ?? ""} people={people} />}</td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-mute">
                         <time dateTime={r.created_at} title={new Date(r.created_at).toLocaleString(locale())}>{ago(r.created_at)}</time>
                       </td>

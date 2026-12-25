@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { useId, useState, type FormEvent } from "react";
 import { Check, Plus } from "../../components/icons";
 import { Avatar, Empty, ErrorNote, Spinner, useToast } from "../../components/ui";
-import { useLive, usePeople } from "../../lib/data";
+import { allRows, useLive, usePeople } from "../../lib/data";
 import { locale, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
@@ -113,11 +113,8 @@ function TeamCalendar({ orgId }: { orgId: string }) {
   const shift = (n: number) => { const d = new Date(first.getFullYear(), first.getMonth() + n, 1); setMonth(isoDay(d)); };
   const abs = useQuery({
     queryKey: ["time", "absences", orgId, month],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("team_absences", { p_org: orgId, p_from: days[0], p_to: days[41] });
-      if (error) throw error;
-      return data as (Pick<Leave, "id" | "user_id" | "starts_on" | "ends_on" | "half_start" | "half_end" | "status"> & { type: LeaveType | null })[];
-    },
+    queryFn: () => allRows<Pick<Leave, "id" | "user_id" | "starts_on" | "ends_on" | "half_start" | "half_end" | "status"> & { type: LeaveType | null }>((a, b) =>
+      supabase.rpc("team_absences", { p_org: orgId, p_from: days[0], p_to: days[41] }).order("starts_on").order("id").range(a, b)),
   });
   const holidays = useHolidays(orgId, days[0]!, days[41]!);
   const today = isoDay();
@@ -204,13 +201,10 @@ export function LeaveTab({ startOpen }: { startOpen: boolean }) {
   useLive("leave_requests", [["time", "leave"], ["time", "absences"]], me.isLead ? `org_id=eq.${me.orgId}` : `user_id=eq.${me.id}`);
 
   const list = useQuery({
-    queryKey: ["time", "leave", me.id],
-    queryFn: async () => {
-      const q = supabase.from("leave_requests").select("*").eq("org_id", me.orgId).order("starts_on", { ascending: false }).limit(200);
-      const { data, error } = await (me.isLead ? q : q.eq("user_id", me.id));
-      if (error) throw error;
-      return data as Leave[];
-    },
+    queryKey: ["time", "leave", me.orgId, me.id],
+    // mine, and for leads everyone's still to decide
+    queryFn: () => allRows<Leave>((a, b) => supabase.from("leave_requests").select("*").eq("org_id", me.orgId)
+      .or(me.isLead ? `user_id.eq.${me.id},status.eq.pending` : `user_id.eq.${me.id}`).order("starts_on", { ascending: false }).order("id").range(a, b)),
   });
   const [declining, setDeclining] = useState<string | null>(null);
   const [comment, setComment] = useState("");

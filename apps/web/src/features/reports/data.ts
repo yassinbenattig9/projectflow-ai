@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../lib/supabase";
 import type { Priority } from "../../lib/types";
 import { rangeOf, type Filters, type ReportKind } from "./lib";
@@ -54,7 +54,8 @@ export function useReport<K extends ReportKind>(kind: K, orgId: string, f: Filte
     queryKey: ["report", kind, args],
     enabled,
     staleTime: 60_000,
-    placeholderData: keepPreviousData,
+    // only of the same report: each one has its own shape, and drawing Projects from the Agents answer crashed the screen
+    placeholderData: (previous, query) => (query?.queryKey[1] === kind ? previous : undefined),
     queryFn: async () => {
       const { data, error } = await supabase.rpc(`report_${kind}`, args);
       if (error) throw error;
