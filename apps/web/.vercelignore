@@ -3,3 +3,7 @@
 node_modules
 dist
 .vercel
+# tests run in CI; one of them reads apps/api, which is not uploaded here
+*.test.ts
+*.test.tsx
+e2e
