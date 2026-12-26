@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { Fragment, useState } from "react";
 import { Check } from "../../components/icons";
-import { PLANS, TRIAL_DAYS, quote, type FeatureKey, type Period, type Plan, type PlanKey } from "../billing/plans";
+import { PLANS, TRIAL_DAYS, TRIAL_PEOPLE, quote, type FeatureKey, type Period, type Plan, type PlanKey } from "../billing/plans";
 import { useSite, type Bi } from "./ctx";
 import { SitePage, START, Title } from "./Shell";
 
@@ -31,7 +31,7 @@ const FOR: Record<PlanKey, Bi> = {
   enterprise: { en: "The same features as Business, with higher limits.", fr: "Les mêmes fonctions que Business, avec des limites plus hautes." },
 };
 const FAQ: { q: Bi; a: Bi }[] = [
-  { q: { en: "Do I need a card for the trial?", fr: "Faut-il une carte bancaire pour l'essai ?" }, a: { en: `No. You get ${TRIAL_DAYS} days of the Business plan. If you do not choose a plan, the workspace moves to Free. Nothing is charged and nothing is deleted.`, fr: `Non. Vous avez ${TRIAL_DAYS} jours d'offre Business. Si vous ne choisissez pas d'offre, l'espace passe à l'offre gratuite. Rien n'est facturé et rien n'est supprimé.` } },
+  { q: { en: "Do I need a card for the trial?", fr: "Faut-il une carte bancaire pour l'essai ?" }, a: { en: `No. You get ${TRIAL_DAYS} days of the Business plan for up to ${TRIAL_PEOPLE} people, you included. If you do not choose a plan, the workspace moves to Free. Nothing is charged and nothing is deleted.`, fr: `Non. Vous avez ${TRIAL_DAYS} jours d'offre Business, pour ${TRIAL_PEOPLE} personnes au plus, vous compris. Si vous ne choisissez pas d'offre, l'espace passe à l'offre gratuite. Rien n'est facturé et rien n'est supprimé.` } },
   { q: { en: "Who counts as an agent?", fr: "Qui compte comme technicien ?" }, a: { en: "Anyone with the agent, manager or admin role. People who only send requests, inside or outside your company, are free.", fr: "Toute personne ayant le rôle de technicien, de responsable ou d'administrateur. Celles qui envoient seulement des demandes, dans l'entreprise ou à l'extérieur, ne paient rien." } },
   { q: { en: "How do I cancel?", fr: "Comment résilier ?" }, a: { en: "In Settings, Plan & usage: Cancel the plan, then confirm. You keep the plan until the end of the period you paid for, then the workspace moves to Free.", fr: "Dans Paramètres, Offre et consommation : Résilier l'offre, puis confirmez. Vous gardez l'offre jusqu'à la fin de la période payée, puis l'espace passe à l'offre gratuite." } },
   { q: { en: "Can I reduce the number of seats?", fr: "Peut-on réduire le nombre de sièges ?" }, a: { en: "Yes, at any time, down to the number of people who hold a seat. You see the exact amount before you confirm. What you no longer use is credited to your next invoices.", fr: "Oui, à tout moment, jusqu'au nombre de personnes qui occupent un siège. Vous voyez le montant exact avant de confirmer. Ce que vous n'utilisez plus est déduit des prochaines factures." } },

@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from "react";
-import { PLANS, TRIAL_DAYS } from "../features/billing/plans";
+import { PLANS, TRIAL_DAYS, TRIAL_PEOPLE } from "../features/billing/plans";
 import { SiteCtx, useSite, type Bi } from "../features/site/ctx";
 import { LeaveApp } from "../features/site";
 import { Brand, Footer, MobileMenu, NavLinks, SignIn, Skip, Start, ThemeAndLang } from "../features/site/Shell";
@@ -97,7 +97,7 @@ function Page() {
               <Start> <Arrow size={15} /></Start>
               <SignIn className="!h-11 !px-5 !text-[15px]" />
             </div>
-            <p className="mt-3 text-[14px] text-mute">{l({ en: `${TRIAL_DAYS} days of the Business plan, no card needed.`, fr: `${TRIAL_DAYS} jours d'offre Business, sans carte bancaire.` })}</p>
+            <p className="mt-3 text-[14px] text-mute">{l({ en: `${TRIAL_DAYS} days of the Business plan for up to ${TRIAL_PEOPLE} people, no card needed.`, fr: `${TRIAL_DAYS} jours d'offre Business pour ${TRIAL_PEOPLE} personnes au plus, sans carte bancaire.` })}</p>
           </div>
         </section>
 

@@ -5,6 +5,7 @@ import { IconButton } from "../../components/ui";
 import { t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
+import { hasModule } from "../modules";
 import type { Feature, PanelProps } from "../registry";
 import { lazyPage } from "../../lib/lazyPage";
 import { quickActions } from "./context";
@@ -14,8 +15,12 @@ const Panel = lazy(() => import("./Panel"));
 const LinkedTasks = lazyPage(() => import("./Links").then((m) => ({ default: m.LinkedTasks })), null);
 const LinkedTicket = lazyPage(() => import("./Links").then((m) => ({ default: m.LinkedTicket })), null);
 
-/** Top-bar button and ⌘J. Mounts the panel on first open and keeps it mounted, so the conversation survives navigation. */
+// Not `module: "ai"` as a whole: the links between tickets and tasks below are no AI.
 function CopilotLauncher() {
+  return hasModule(useMe(), "ai") ? <Launcher /> : null;
+}
+/** Top-bar button and ⌘J. Mounts the panel on first open and keeps it mounted, so the conversation survives navigation. */
+function Launcher() {
   const me = useMe();
   const { open } = useCopilot();
   useEffect(() => copilot.bind(`${me.id}:${me.orgId}`), [me.id, me.orgId]); // a thread belongs to one workspace
@@ -49,6 +54,7 @@ function CopilotLauncher() {
 /** Quick actions in the side column of a ticket, task or project: each opens the copilot on that record. */
 function CopilotRail({ entity, id }: PanelProps) {
   const me = useMe();
+  if (!hasModule(me, "ai")) return null;
   const context = entity === "ticket" ? { ticketId: id } : entity === "task" ? { taskId: id } : { projectId: id };
   return (
     <section aria-label={t("Copilot")}>
@@ -69,7 +75,7 @@ export const feature: Feature = {
     { entity: ["ticket"], where: "rail", Component: LinkedTasks },
     { entity: ["task"], where: "rail", Component: LinkedTicket },
   ],
-  commands: [{ label: () => t("Ask the copilot"), to: "?copilot=new" }],
+  commands: [{ label: () => t("Ask the copilot"), to: "?copilot=new", show: (me) => hasModule(me, "ai") }],
   // past conversations by title (RLS: only the caller's own)
   search: async (orgId, q) => {
     const { data } = await supabase.from("copilot_threads").select("id, title").eq("org_id", orgId)

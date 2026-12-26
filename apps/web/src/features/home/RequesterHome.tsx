@@ -12,6 +12,7 @@ import { todayIso } from "../work/lib";
 import { useMyRequests } from "./data";
 import { Greeting } from "./Greeting";
 import { ApprovalRow, Block, Rows, TaskRow, TicketRow } from "./parts";
+import { hasModule } from "../modules";
 
 /** For someone who asks for help: find the answer, see where my requests stand, ask. */
 export function RequesterHome() {
@@ -25,7 +26,7 @@ export function RequesterHome() {
   return (
     <Page>
       <Greeting />
-      <form role="search" className="card mb-6 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (q.trim()) nav(`/app/kb?q=${encodeURIComponent(q.trim())}`); }}>
+      {hasModule(me, "kb") ? <form role="search" className="card mb-6 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (q.trim()) nav(`/app/kb?q=${encodeURIComponent(q.trim())}`); }}>
         <label htmlFor="home-q" className="text-reading font-semibold">{t("How can we help?")}</label>
         <div className="mt-2 flex gap-2">
           <span className="relative min-w-0 flex-1">
@@ -37,6 +38,7 @@ export function RequesterHome() {
         <p className="mt-3 flex flex-wrap items-center gap-x-2 text-body text-mute">{t("Nothing that helps?")}
           <Link to="/app/tickets/new" className="inline-flex items-center gap-1 font-medium text-fg underline underline-offset-2"><Plus size={13} />{t("Send a new request")}</Link></p>
       </form>
+        : <Link to="/app/tickets/new" className="btn btn-solid mb-6 h-11"><Plus size={15} />{t("Send a new request")}</Link>}
       {approvals.isError && <div className="card mb-6"><QueryError error={approvals.error} onRetry={() => void approvals.refetch()} compact /></div>}
       {asks.length > 0 && <Block title={t("Waiting for your approval")} count={asks.length}><Rows>{asks.map((a) => <ApprovalRow key={a.id} approval={a} />)}</Rows></Block>}
       <Block title={t("My open requests")} link={{ to: "/app/tickets?view=mine", label: t("All my requests") }}>

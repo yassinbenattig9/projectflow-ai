@@ -9,6 +9,7 @@ import { useMe, useSession } from "../../lib/session";
 import { errorText, supabase } from "../../lib/supabase";
 import type { Availability } from "../../lib/types";
 import { AVAILABILITY_TONE, availabilityLabel } from "../admin/kit";
+import { usePlatformMe } from "../platform/data";
 
 const CHOICES: Availability[] = ["available", "busy", "away"]; // on leave comes from an approved leave
 
@@ -18,6 +19,7 @@ export function UserPanel({ onDone }: { onDone: () => void }) {
   const { signOut } = useSession();
   const qc = useQueryClient();
   const toast = useToast();
+  const platform = usePlatformMe();
   const [pending, setPending] = useState<Availability | null>(null);
   const set = useMutation({
     mutationFn: async (v: Availability) => {
@@ -42,6 +44,7 @@ export function UserPanel({ onDone }: { onDone: () => void }) {
         </div>
       )}
       <div className="flex min-h-control items-center justify-between gap-3 px-2 text-body"><span>{t("Theme and language")}</span><PrefsSwitch /></div>
+      {platform.data && <Link to="/platform" className={row} onClick={onDone}>{t("Super admin")}</Link>}
       <Link to="/app/settings/profile" className={row} onClick={onDone}>{t("Your profile")}</Link>
       <button type="button" className={`${row} max-lg:hidden`} onClick={() => { onDone(); openShortcutHelp(); }}>{t("Keyboard shortcuts")}<span className="text-mute" aria-hidden><Kbd keys="?" /></span></button>
       <button type="button" className={row} onClick={() => void signOut()}>{t("Sign out")}<Logout size={15} className="text-mute" /></button>

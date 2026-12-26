@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Spinner, ToastProvider, useToast } from "./components/ui";
+import { ModuleGate } from "./features/ModuleGate";
 import { FEATURES } from "./features/registry";
 import { SecurityGate } from "./features/security/Gate";
 import { PrefsProvider, getLang, loadFrench, t } from "./lib/prefs";
@@ -50,7 +51,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (!ready) return <Loading />;
   if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (loadError) return <SecurityGate><div className="grid min-h-[60vh] place-items-center px-6 text-center text-mute">{t("We couldn't load your workspace. Check your connection and reload the page.")}</div></SecurityGate>;
-  if (!me) return <SecurityGate>{lostAccess ? <NoAccess /> : <Navigate to="/start" replace />}</SecurityGate>; // no workspace yet: create one (an invite link joins one instead)
+  if (!me) return <SecurityGate><NoAccess lost={lostAccess} /></SecurityGate>;
   return <SecurityGate><Fragment key={orgId}>{children}</Fragment></SecurityGate>; // nothing on screen survives a change of workspace
 }
 
@@ -79,7 +80,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="projects" element={<Projects />} />
                   <Route path="projects/new" element={<ProjectNew />} />
                   <Route path="projects/:id" element={<ProjectDetail />} />
-                  {FEATURES.flatMap((f) => f.routes ?? []).map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
+                  {FEATURES.flatMap((f) => (f.routes ?? []).map((r) => <Route key={r.path} path={r.path} element={f.module ? <ModuleGate module={f.module}>{r.element}</ModuleGate> : r.element} />))}
                   <Route path="*" element={<Navigate to="/app" replace />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />

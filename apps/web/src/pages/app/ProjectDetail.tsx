@@ -20,6 +20,7 @@ import { SaveTemplate } from "../../features/work/SaveTemplate";
 import { TaskDrawerHost } from "../../features/work/TaskDrawer";
 import { TimelineView } from "../../features/work/TimelineView";
 import { HealthPill, shortDate } from "../../features/work/ui";
+import { hasModule } from "../../features/modules";
 
 type FullProject = Omit<Project, "status"> & { status: WorkProjectStatus; start_date: string | null; target_date: string | null; health_override: ProjectLite["health_override"]; health_note: string | null };
 const Sprints = lazyPage(() => import("../../features/work/Sprints"));
@@ -250,7 +251,7 @@ export default function ProjectDetail() {
           <p className="mt-2 flex items-center gap-2 text-[13.5px] text-mute"><Avatar name={owner?.full_name} color={owner?.avatar_color} size={20} /> {t("Submitted by {name}", { name: owner?.full_name ?? "—" })}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {editable && a && <button className="btn btn-ghost" onClick={() => setShowAssistant((s) => !s)}><Sparkle size={14} /> {showAssistant ? t("Hide assistant") : t("Rework with AI")}</button>}
+          {editable && a && hasModule(me, "ai") && <button className="btn btn-ghost" onClick={() => setShowAssistant((s) => !s)}><Sparkle size={14} /> {showAssistant ? t("Hide assistant") : t("Rework with AI")}</button>}
           {editable && (a || tasks.length > 0) && <button className="btn btn-solid" onClick={() => decide.mutate("in_review")} disabled={decide.isPending}>{t("Send for approval")} <Arrow size={15} /></button>}
           {editable && <button className="btn btn-quiet" onClick={async () => { if (await confirm({ title: t("Delete “{title}”?", { title: p.title }), body: t("The project, its plan and its tasks are lost for good."), action: t("Delete project"), danger: true })) remove.mutate(); }}>{t("Delete")}</button>}
         </div>
@@ -258,7 +259,7 @@ export default function ProjectDetail() {
       {p.description && <p className="mt-5 max-w-3xl whitespace-pre-line text-[15px] leading-relaxed">{p.description}</p>}
 
       {!a && (tasks.length > 0 || p.status === "in_review") && <section className="mt-6" aria-label={t("Tasks")}><h2 className="mb-2 text-[16px] font-medium">{t("Tasks")}</h2><ListView projectId={p.id} /></section>}
-      {editable && p.description.length >= 30 && (!a || showAssistant) && <Assistant project={p} onDone={() => { setShowAssistant(false); qc.invalidateQueries({ queryKey: key }); }} />}
+      {editable && hasModule(me, "ai") && p.description.length >= 30 && (!a || showAssistant) && <Assistant project={p} onDone={() => { setShowAssistant(false); qc.invalidateQueries({ queryKey: key }); }} />}
 
       {a && <PlanSections a={a} tasks={tasks} />}
       {dialog}

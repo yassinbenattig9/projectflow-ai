@@ -17,10 +17,11 @@ export const dbStore: IntakeStore = {
   settings: async (orgId) => {
     const [s, o] = await Promise.all([
       admin.from("email_intake_settings").select("enabled, mailbox, cursor").eq("org_id", orgId).maybeSingle(),
-      admin.from("organizations").select("default_lang").eq("id", orgId).maybeSingle(),
+      admin.from("organizations").select("default_lang, modules_off, suspended_at").eq("id", orgId).maybeSingle(),
     ]);
-    const row = must(s);
-    return row && { ...row, lang: must(o)?.default_lang === "fr" ? "fr" : "en" };
+    const row = must(s), org = must(o);
+    if (org?.suspended_at || org?.modules_off?.includes("email")) return null; // a super admin switched it off
+    return row && { ...row, lang: org?.default_lang === "fr" ? "fr" : "en" };
   },
   seen: async (orgId, ids) => {
     if (!ids.length) return new Set();

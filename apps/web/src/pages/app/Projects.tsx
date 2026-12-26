@@ -15,6 +15,7 @@ import { ProjectsNav } from "../../features/work/ProjectsNav";
 import { usePhone } from "../../features/work/states";
 import { builtIns, rolesOf, type TemplateBody } from "../../features/work/templates";
 import { Bar, HealthPill, shortDate } from "../../features/work/ui";
+import { hasModule } from "../../features/modules";
 
 export const PROJECT_STATUS: Record<WorkProjectStatus, { label: string; tone: string }> = {
   draft: { get label() { return t("Draft"); }, tone: "var(--color-dot-todo)" },
@@ -188,7 +189,7 @@ function ProjectQuick() {
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" loading={create.isPending} disabled={title.trim().length < 3}>{t("Create project")}</Button>
           {!me.isLead && <span className="text-mute">{t("A manager approves it before work starts.")}</span>}
-          <Link to="/app/projects/new?from=brief" className="ml-auto flex items-center gap-1.5 text-mute hover:text-fg hover:underline"><Sparkle size={14} /> {t("Or describe it and let the AI draft the plan")}</Link>
+          {hasModule(me, "ai") && <Link to="/app/projects/new?from=brief" className="ml-auto flex items-center gap-1.5 text-mute hover:text-fg hover:underline"><Sparkle size={14} /> {t("Or describe it and let the AI draft the plan")}</Link>}
         </div>
       </form>
       {dialog}

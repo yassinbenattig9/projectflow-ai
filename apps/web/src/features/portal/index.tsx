@@ -9,6 +9,7 @@ const List = lazyPage(() => import("./PortalRequests").then((m) => ({ default: m
 const Detail = lazyPage(() => import("./PortalRequests").then((m) => ({ default: m.Detail })));
 
 export const feature: Feature = {
+  module: "portal",
   publicRoutes: [
     { path: "p/:slug", element: <PortalHome /> },
     { path: "p/:slug/articles/:article", element: <PortalArticle /> },

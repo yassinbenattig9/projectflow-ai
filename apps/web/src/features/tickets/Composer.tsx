@@ -18,6 +18,7 @@ import { extractMentions, mentionQuery } from "../work/lib";
 import { cannedText, useCanned, useRefreshTickets, type Canned, type Row } from "./data";
 import { fillVars, movesFor, slashQuery, type StatusRow } from "./lib";
 import { statusText, type Patch } from "./Status";
+import { hasModule } from "../modules";
 
 export interface ComposerHandle { focus: (internal: boolean) => void }
 interface Draft { body: string; internal: boolean; then: Patch }
@@ -201,7 +202,7 @@ export function Composer({ ticket, lang, people, statuses, blocked, onTyping, no
           {canned.length > 0 && <span data-menu="canned"><Menu search label={t("Canned replies")} button={t("Canned replies")} className="btn btn-quiet btn-sm" onSelect={(id) => use(canned.find((c) => c.id === id)!)}
             items={canned.map((c) => ({ id: c.id, label: c.title, hint: [c.category, c.set_status && statusText(c.set_status, c.set_status_id, statuses).label].filter(Boolean).join(" · ") }))} /></span>}
           {canned.some((c) => c.body && c.body_fr) && <button type="button" className="btn btn-quiet btn-sm uppercase" aria-label={t("Language of canned replies: {lang}", { lang: cannedLang === "fr" ? "Français" : "English" })} onClick={() => setCannedLang(cannedLang === "fr" ? "en" : "fr")}>{cannedLang}</button>}
-          {!internal && <Button variant="quiet" size="sm" className={clsx(body.trim() && "max-sm:hidden")} loading={busy === "draft"} onClick={draft}><Sparkle size={13} /> {t("Draft reply")}</Button>}
+          {!internal && hasModule(me, "ai") && <Button variant="quiet" size="sm" className={clsx(body.trim() && "max-sm:hidden")} loading={busy === "draft"} onClick={draft}><Sparkle size={13} /> {t("Draft reply")}</Button>}
         </>}
         <span className="ml-auto flex flex-wrap justify-end gap-1.5">
           {can("pending_user") && <Button variant="ghost" size="sm" className={clsx(!body.trim() && "max-sm:hidden")} loading={busy === "pending_user"} disabled={!body.trim() || !!blocked("pending_user")} title={blocked("pending_user")} onClick={() => void send("pending_user")}>{t("Send and wait")}</Button>}

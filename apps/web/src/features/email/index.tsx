@@ -14,6 +14,7 @@ export const Envelope = ({ size = 16 }: { size?: number }) => (
 );
 
 export const feature: Feature = {
+  module: "email",
   routes: [{ path: "email", element: <EmailIntake /> }],
   nav: [{ to: "/app/email", label: () => t("Email intake"), icon: <Envelope />, order: 87, section: "admin", show: lead }],
   settings: [{ path: "email", label: () => t("Email"), section: "integrations", show: lead, Component: MailSettings }],

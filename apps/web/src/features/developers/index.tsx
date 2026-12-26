@@ -8,6 +8,7 @@ const Reference = lazyPage(() => import("./Reference"));
 const admin = (me: Viewer) => me.role === "admin";
 
 export const feature: Feature = {
+  module: "integrations",
   publicRoutes: [{ path: "developers", element: <Reference /> }],
   settings: [
     { path: "api-keys", section: "integrations", label: () => t("API keys"), show: admin, Component: ApiKeys },

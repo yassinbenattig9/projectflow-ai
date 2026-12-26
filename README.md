@@ -34,6 +34,7 @@ A plain-language tour of every screen is in **[docs/feature-guide.html](docs/fea
 | **Autopilot** | Drafts the answer to a ticket from cited articles and past tickets. It can send by itself only if a lead turns that on, and holds back anything with a link, number or request the sources don't contain. |
 | **Email out** | Replies, notifications, digests and invitations by email in the reader's language, with one-click unsubscribe, bounce handling and replies that come back into the ticket. See [docs/EMAIL.md](docs/EMAIL.md). |
 | **Workspaces and plans** | Self-serve signup, several workspaces per person, plans with limits enforced in Postgres, a 14-day trial, Stripe subscriptions. See [docs/BILLING.md](docs/BILLING.md). |
+| **Super admin** | The operator's own area: each company's plan, trial, people limit, modules and suspension, behind two-step verification and without access to its content. See [docs/PLATFORM.md](docs/PLATFORM.md). |
 | **Sign-in security** | Authenticator app with recovery codes, workspace-wide requirement, device list with remote sign-out, sign-in alerts, joining by verified company domain. |
 | **Your data** | Import from Jira, Trello or any CSV with preview and undo; full workspace export; personal data download; account and workspace deletion with a grace period. |
 | **Developers** | REST API with scoped keys and OpenAPI, signed webhooks with retries, Slack and Teams messages. Reference at `/developers`. |

@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { Folder, Home, Inbox } from "../../components/icons";
 import { t } from "../../lib/prefs";
+import { hasModule } from "../modules";
 import { FEATURES, type Viewer } from "../registry";
 
 /** `lit`: every address that belongs to the place, old ones included. */
@@ -16,10 +17,10 @@ export function places(me: Viewer, customers: boolean): Place[] {
     { to: "/app/tickets", label: me.isStaff ? t("Tickets") : t("My requests"), brief: me.isStaff ? undefined : t("Requests"), icon: <Inbox size={16} />, keys: "g t", lit: under("tickets") },
     { to: "/app/board", label: t("Tasks"), icon: icon("/app/work/list"), keys: "g k", lit: under("board", "work") },
     { to: "/app/projects", label: t("Projects"), icon: <Folder size={16} />, keys: "g p", lit: under("projects", "portfolio") },
-    { to: "/app/kb", label: t("Knowledge"), icon: icon("/app/kb"), keys: "g b", lit: under("kb") },
+    ...(hasModule(me, "kb") ? [{ to: "/app/kb", label: t("Knowledge"), icon: icon("/app/kb"), keys: "g b", lit: under("kb") }] : []),
     ...(me.isStaff ? [
-      { to: "/app/time", label: t("Time"), icon: icon("/app/time"), keys: "g m", lit: under("time") },
-      { to: "/app/reports", label: t("Reports"), icon: icon("/app/reports"), keys: "g r", lit: under("reports") },
+      ...(hasModule(me, "time") ? [{ to: "/app/time", label: t("Time"), icon: icon("/app/time"), keys: "g m", lit: under("time") }] : []),
+      ...(hasModule(me, "reports") ? [{ to: "/app/reports", label: t("Reports"), icon: icon("/app/reports"), keys: "g r", lit: under("reports") }] : []),
       ...(customers ? [{ to: "/app/contacts", label: t("Customers"), icon: icon("/app/contacts"), keys: "g c", lit: under("contacts") }] : []),
     ] : []),
   ];

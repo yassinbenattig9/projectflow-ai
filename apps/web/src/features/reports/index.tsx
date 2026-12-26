@@ -8,6 +8,7 @@ const staff = (me: { isStaff: boolean }) => me.isStaff;
 const lead = (me: { isLead: boolean }) => me.isLead;
 
 export const feature: Feature = {
+  module: "reports",
   routes: [{ path: "reports", element: <Reports /> }],
   nav: [{ to: "/app/reports", label: () => t("Reports"), icon: <Chart size={16} />, order: 60, show: staff }],
   commands: [

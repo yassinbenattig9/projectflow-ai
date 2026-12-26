@@ -1,6 +1,6 @@
 # Billing
 
-Plans, limits and the trial live in Postgres (`supabase/migrations/20261224000330_plans.sql`). Stripe only collects the money: the webhook
+Plans, limits and the trial live in Postgres (`supabase/migrations/20261224000330_plans.sql`). A trial is limited to 11 people, and a super admin can change any plan or trial by hand ([PLATFORM.md](PLATFORM.md)). Stripe only collects the money: the webhook
 tells Postgres what was paid. Without the two Stripe variables the app works the same, except that admins send an upgrade request instead of
 paying by card.
 

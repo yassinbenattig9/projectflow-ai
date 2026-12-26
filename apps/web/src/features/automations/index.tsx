@@ -8,6 +8,7 @@ const Builder = lazyPage(() => import("./Builder"));
 const staff = (me: { isStaff: boolean }) => me.isStaff;
 
 export const feature: Feature = {
+  module: "automations",
   routes: [
     { path: "automations", element: <Automations /> },
     { path: "automations/:id", element: <Builder /> },

@@ -11,6 +11,7 @@ const Editor = lazyPage(() => import("./Editor"));
 const History = lazyPage(() => import("./History"));
 
 export const feature: Feature = {
+  module: "kb",
   routes: [
     { path: "kb", element: <Home /> },
     { path: "kb/c/:id", element: <Category /> },

@@ -6,6 +6,7 @@ import { IconButton, useToast } from "../../components/ui";
 import { t, usePrefs, type Lang } from "../../lib/prefs";
 import { useMe, useSession } from "../../lib/session";
 import { supabase } from "../../lib/supabase";
+import { hasModule } from "../modules";
 
 /** The workspace row: who created it (self-serve workspaces only get the checklist) and its language. */
 function useOrg(orgId: string) {
@@ -64,13 +65,13 @@ export function FirstRunChecklist() {
   const { data: done } = useSteps(me.orgId, show);
   if (!show || !done) return null;
 
-  const steps = [
+  const steps = ([
     { k: "invite", to: "/app/settings/members", title: t("Invite your team"), hint: t("They receive a link by email, or you copy it for them.") },
     { k: "email", to: "/app/settings/email", title: t("Connect your support email"), hint: t("Forward it to your workspace address: each message becomes a ticket.") },
     ...(me.role === "admin" ? [{ k: "portal", to: "/app/settings/portal", title: t("Turn on the customer portal"), hint: t("A page where customers ask and follow their requests.") } as const] : []),
     { k: "import", to: "/app/settings/import", title: t("Bring your data"), hint: t("From a CSV file, Trello or Jira. You can undo it.") },
     { k: "ticket", to: "/app/tickets/new", title: t("Create a first ticket"), hint: t("See how it is estimated and sent to the right person.") },
-  ] as const;
+  ] as const).filter((s) => hasModule(me, s.k === "email" || s.k === "portal" || s.k === "import" ? s.k : undefined));
   const left = steps.filter((s) => !done[s.k]).length;
   if (left === 0) return null;
   const dismiss = async () => {

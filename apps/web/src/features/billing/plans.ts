@@ -25,6 +25,8 @@ export const PLANS: Plan[] = [
   { key: "enterprise", monthly_cents: null, annual_cents: 46800, limits: { automation_runs: 100000, ai_actions_per_seat: 1500, storage_bytes: 1024 * GB }, features: BUSINESS },
 ];
 export const TRIAL_DAYS = 14;
+/** Everyone counts during the trial, requesters too: the admin and 10 others. */
+export const TRIAL_PEOPLE = 11;
 
 /** What N agents pay per month or per year, in cents excluding VAT. Null when the plan isn't sold that way. */
 export const quote = (plan: Plan, seats: number, period: Period) => {

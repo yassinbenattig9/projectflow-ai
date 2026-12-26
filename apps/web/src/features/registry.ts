@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import { hasModule, type ModuleKey } from "./modules";
 
 /**
  * Each feature lives in src/features/<name>/ and exports `feature` from its index.tsx.
@@ -6,7 +7,7 @@ import type { ComponentType, ReactNode } from "react";
  * So a feature never edits a shared file.
  * Keep manifests light: pages, panels and widgets go through lazyPage (lib/lazyPage.ts) so their code loads on first use.
  */
-export interface Viewer { isStaff: boolean; isLead: boolean; role: string }
+export interface Viewer { isStaff: boolean; isLead: boolean; role: string; /** Modules a super admin switched off for this workspace. */ modulesOff?: string[] }
 export interface NavItem {
   to: string;
   label: () => string; // a function so it translates at render time
@@ -30,6 +31,8 @@ export interface SettingsTab {
 }
 
 export interface Feature {
+  /** The switchable module this feature belongs to: when it is off, nothing the feature lists is shown. */
+  module?: ModuleKey;
   /** Paths under /app (relative, e.g. "docs" or "docs/:id"). */
   routes?: { path: string; element: ReactNode }[];
   /** Paths outside the app shell, reachable signed out (e.g. "signup"). */
@@ -51,4 +54,10 @@ export interface Feature {
 }
 
 const mods = import.meta.glob<{ feature: Feature }>("./*/index.tsx", { eager: true });
-export const FEATURES: Feature[] = Object.values(mods).map((m) => m.feature);
+/** Menus, settings tabs and commands of a module that is off are hidden here, once for every place that lists them. */
+const gated = (f: Feature): Feature => {
+  if (!f.module) return f;
+  const on = <T extends { show?: (me: Viewer) => boolean }>(x: T): T => ({ ...x, show: (me: Viewer) => hasModule(me, f.module) && (x.show?.(me) ?? true) });
+  return { ...f, nav: f.nav?.map(on), settings: f.settings?.map(on), commands: f.commands?.map(on) };
+};
+export const FEATURES: Feature[] = Object.values(mods).map((m) => gated(m.feature));

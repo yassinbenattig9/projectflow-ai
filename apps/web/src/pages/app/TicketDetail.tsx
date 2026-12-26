@@ -26,6 +26,7 @@ import { useMe } from "../../lib/session";
 import { useShortcuts } from "../../lib/shortcuts";
 import { api, errorText, supabase } from "../../lib/supabase";
 import type { Priority, TicketStatus } from "../../lib/types";
+import { hasModule } from "../../features/modules";
 
 type TicketRow = Omit<Row, "contacts"> & { contacts: (ContactName & { lang?: string | null }) | null };
 interface Comment { id: string; ticket_id: string; author_id: string | null; contact_id: string | null; body: string; is_internal: boolean; created_at: string; automation?: string | null; imported_by?: string | null; mentions?: string[] }
@@ -216,7 +217,7 @@ function Ticket({ id }: { id: string }) {
       {me.isLead && t.status === "queued" && <p className="mt-2 text-small text-mute">{tr("Automatic routing only picks agents with a matching skill.")} <Link to="/app/settings/skills" className="underline underline-offset-2">{tr("Set up skills")}</Link></p>}
       <Watchers ticket={t} />
       <Links ticket={t} statuses={statuses} />
-      {me.isStaff && <div className="mt-7"><TimeTracker entity="ticket" id={t.id} orgId={t.org_id} /></div>}
+      {me.isStaff && hasModule(me, "time") && <div className="mt-7"><TimeTracker entity="ticket" id={t.id} orgId={t.org_id} /></div>}
       {!gate && <FeaturePanels where="main" entity="ticket" id={t.id} orgId={t.org_id} className="mt-7" />}
       <FeaturePanels where="rail" entity="ticket" id={t.id} orgId={t.org_id} className="mt-7" />
     </div>

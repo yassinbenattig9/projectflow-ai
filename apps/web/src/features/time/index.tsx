@@ -8,6 +8,7 @@ const RunningTimerChip = lazyPage(() => import("./TimeTracker").then((m) => ({ d
 const staff = (me: { isStaff: boolean }) => me.isStaff;
 
 export const feature: Feature = {
+  module: "time",
   routes: [{ path: "time", element: <TimePage /> }],
   topbar: [RunningTimerChip],
   nav: [{ to: "/app/time", label: () => t("Time"), icon: <Stopwatch size={16} />, order: 50, show: staff }],

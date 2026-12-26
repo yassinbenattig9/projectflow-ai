@@ -4,12 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { supabase } from "./supabase";
 import type { Membership, Profile } from "./types";
 
-export interface Workspace extends Membership { orgName: string }
+export interface Workspace extends Membership { orgName: string; modulesOff: string[] }
 interface Ctx {
   session: Session | null;
   ready: boolean;
   /** Me in the workspace on screen. */
-  me: (Profile & { membership: Membership; orgName: string }) | null;
+  me: (Profile & { membership: Membership; orgName: string; modulesOff: string[] }) | null;
   /** Every workspace I belong to, by name. */
   workspaces: Workspace[];
   /** Puts another of my workspaces on screen and remembers it on this device. The screens use useSwitchWorkspace (features/workspaces), which also leaves the current page. */
@@ -50,13 +50,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("memberships")
-        .select("org_id, user_id, role, availability, capacity_points, organizations(name), profiles!memberships_user_id_fkey(*)")
+        .select("org_id, user_id, role, availability, capacity_points, organizations(name, modules_off), profiles!memberships_user_id_fkey(*)")
         .eq("user_id", uid!);
       if (error) throw error;
-      const rows = data as unknown as (Membership & { organizations: { name: string }; profiles: Profile })[];
+      const rows = data as unknown as (Membership & { organizations: { name: string; modules_off: string[] }; profiles: Profile })[];
       return {
         profile: rows[0]?.profiles ?? null,
-        workspaces: rows.map(({ organizations, profiles: _p, ...m }): Workspace => ({ ...m, orgName: organizations.name }))
+        workspaces: rows.map(({ organizations, profiles: _p, ...m }): Workspace => ({ ...m, orgName: organizations.name, modulesOff: organizations.modules_off }))
           .sort((a, b) => a.orgName.localeCompare(b.orgName) || a.org_id.localeCompare(b.org_id)),
       };
     },
@@ -77,11 +77,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const switchTo = useCallback((orgId: string) => setSel((s) => ({ ...s, want: orgId })), []);
 
   const value = useMemo<Ctx>(() => {
-    const { orgName, ...membership } = active ?? { orgName: "" };
+    const { orgName, modulesOff, ...membership } = active ?? { orgName: "", modulesOff: [] };
     return {
       session,
       ready: ready && (!uid || !isPending),
-      me: active && data?.profile ? { ...data.profile, membership: membership as Membership, orgName } : null,
+      me: active && data?.profile ? { ...data.profile, membership: membership as Membership, orgName, modulesOff } : null,
       workspaces: data?.workspaces ?? [],
       switchTo,
       lostAccess: !!data && !active && !!(now ?? stored),

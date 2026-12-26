@@ -24,6 +24,7 @@ import { addDays, extractMentions, leaveNote, mentionQuery, progress, rankBetwee
 import { RepeatField, SubTasks, TaskPicker, useTaskLinks } from "./TaskParts";
 import { Bar, DateInput, Markdown, TaskStatusTag, shortDate, useFocusTrap } from "./ui";
 import { UndoBar } from "./undo";
+import { hasModule } from "../modules";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -317,7 +318,7 @@ function TaskBody({ task, titleId, onClose }: { task: WorkTask; titleId: string;
           )}
         </section>}
 
-        <div className="mt-7"><TimeTracker entity="task" id={task.id} orgId={me.orgId} /></div>
+        {hasModule(me, "time") && <div className="mt-7"><TimeTracker entity="task" id={task.id} orgId={me.orgId} /></div>}
         <FeaturePanels where="rail" entity="task" id={task.id} orgId={me.orgId} className="mt-7" />
         <FeaturePanels where="main" entity="task" id={task.id} orgId={me.orgId} className="mt-4" />
         <Activity task={task} people={people} peopleList={peopleList} />

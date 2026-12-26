@@ -8,6 +8,7 @@ import { Avatar, IconButton, Kbd, Spinner, Tooltip } from "../../components/ui";
 import { availabilityLabel, roleLabel } from "../../features/admin/kit";
 import { feature as copilot } from "../../features/copilot";
 import { DeletionBanner } from "../../features/lifecycle/DeletionBanner";
+import { hasModule } from "../../features/modules";
 import { FEATURES } from "../../features/registry";
 import { CreateMenu, TaskDialog, openCreate } from "../../features/shell/Create";
 import { places, settingsPlace, type Place } from "../../features/shell/nav";
@@ -137,7 +138,7 @@ export default function Layout() {
           {here && <Link to={here.to} className="min-w-12 truncate rounded-md px-2 text-body font-medium text-mute hover:text-fg">{here.label}</Link>}
           <div className="ml-auto flex min-w-0 items-center gap-1">
             <div className="flex min-w-0 items-center gap-2 overflow-x-auto px-1 [scrollbar-width:none]">
-              {FEATURES.filter((f) => f !== copilot).flatMap((f) => f.topbar ?? []).map((W, i) => <W key={i} />)}
+              {FEATURES.filter((f) => f !== copilot && hasModule(me, f.module)).flatMap((f) => f.topbar ?? []).map((W, i) => <W key={i} />)}
             </div>
             <button type="button" onClick={() => setPalette(true)} className="hidden h-8 w-56 items-center gap-2 rounded-lg border border-line-strong bg-surface px-2.5 text-body text-mute hover:text-fg md:flex">
               <Search size={14} />{t("Search")}<span className="ml-auto" aria-hidden><Kbd keys="mod+k" /></span>

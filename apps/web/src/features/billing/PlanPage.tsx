@@ -16,6 +16,7 @@ interface Overview {
   plan: PlanKey; chosen_plan: PlanKey; status: "trialing" | "active" | "past_due" | "paused"; period: Period | null; seats: number | null;
   trial_ends_at: string | null; period_end: string | null; cancel_at_period_end: boolean; ends_at: string | null; provider: "stripe" | null; has_customer: boolean;
   ai_cap: number | null; ai_included: number; resets_at: string;
+  people?: Use | null; // trial only
   usage: Record<"seats" | "projects" | "automation_runs" | "ai_actions" | "storage_bytes", Use>;
   request: { id: string; plan: PlanKey; seats: number; period: Period; quoted_cents: number; created_at: string; created_by: string | null } | null;
 }
@@ -28,7 +29,15 @@ export default function PlanPage() {
   const paid = params.has("paid");
   const plan = useQuery({
     queryKey: ["billing", "overview", me.orgId],
-    queryFn: async () => (await must(supabase.rpc("billing_overview", { p_org: me.orgId }))) as Overview,
+    queryFn: async () => {
+      const [o, sub, members] = await Promise.all([
+        must(supabase.rpc("billing_overview", { p_org: me.orgId })) as Promise<Overview>,
+        must(supabase.from("subscriptions").select("people_cap").eq("org_id", me.orgId).single()) as Promise<{ people_cap: number | null }>,
+        supabase.from("memberships").select("user_id", { count: "exact", head: true }).eq("org_id", me.orgId),
+      ]);
+      const trial = o.status === "trialing" && !!o.trial_ends_at && Date.parse(o.trial_ends_at) > Date.now();
+      return { ...o, people: trial && sub.people_cap ? { used: members.count ?? 0, limit: sub.people_cap } : null };
+    },
     refetchInterval: (q) => (paid && q.state.data?.provider !== "stripe" ? 3000 : false),
   });
   const card = useQuery({ queryKey: ["billing", "stripe"], staleTime: Infinity, queryFn: () => api<{ stripe: boolean }>("/v1/billing/status", undefined, "GET") });
@@ -120,6 +129,7 @@ const Notice = ({ children }: { children: ReactNode }) => <p role="alert" classN
 
 function Usage({ o }: { o: Overview }) {
   const rows: [string, Use, (n: number) => string, string?][] = [
+    ...(o.people ? [[t("People during the trial"), o.people, count, t("Everyone counts, requesters too. A plan lifts this limit.")] as [string, Use, typeof count, string]] : []),
     [t("Seats"), o.usage.seats, count, t("Agents, managers and admins. Requesters are free.")],
     [t("Open projects"), o.usage.projects, count],
     [t("AI actions this month"), o.usage.ai_actions, count, t("At the limit AI pauses until {date}. There is never an extra charge.", { date: day(o.resets_at) })],

@@ -12,6 +12,7 @@ import { getLang, t } from "../../lib/prefs";
 import { useMe } from "../../lib/session";
 import { api, errorText, supabase } from "../../lib/supabase";
 import type { Priority } from "../../lib/types";
+import { hasModule } from "../../features/modules";
 
 interface Triage { application_id: string | null; intervention_type_id: string | null; priority: Priority; title: string; confidence: number; source: string }
 
@@ -175,7 +176,7 @@ export default function TicketNew() {
               ))}</ul>
             </section>
           )}
-          {who.kind === "me" && <SelfService orgId={me.orgId} text={description} onSolved={() => setSolved(true)} />}
+          {who.kind === "me" && hasModule(me, "kb") && <SelfService orgId={me.orgId} text={description} onSolved={() => setSolved(true)} />}
         </div>
       </form>
       </div>

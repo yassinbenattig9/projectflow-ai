@@ -1,22 +1,12 @@
 // Two-step verification needs Auth with TOTP switched on, as supabase/config.jsonc asks; a stack started before that setting skips those
 // two tests (`supabase stop && supabase start` applies it).
-import { createHmac } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { addMember, newWorkspace, ok, open, runId, service, settled, watch, type User } from "./util";
+import { addMember, newWorkspace, ok, open, runId, service, settled, watch, type User, totp } from "./util";
 
 // one after the other: Auth allows 30 sign-ins per 5 minutes
 test.describe.configure({ mode: "default" });
 test.setTimeout(90_000);
 
-/** RFC 6238: HMAC-SHA1 of the 30 second counter, six digits. */
-function totp(secret: string, at = Date.now()) {
-  const bits = [...secret.replace(/[\s=]/g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
-  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
-  const h = createHmac("sha1", key).update(counter).digest(), o = h[h.length - 1]! & 15;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
-}
 /** A code the server can't accept now. */
 const wrong = (secret: string) => { const good = [-1, 0, 1].map((d) => totp(secret, Date.now() + d * 30_000)); return ["000000", "111111", "222222", "333333"].find((c) => !good.includes(c))!; };
 
